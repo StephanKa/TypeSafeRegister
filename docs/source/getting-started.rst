@@ -43,6 +43,15 @@ Consumers can then use the exported interface target:
 
 The Conan package reference is ``typesafe-register/1.0.0`` and exports the same CMake target name. Device-specific generated headers are produced by the consuming firmware's selected SVD rather than bundled into the runtime package.
 
+.. mermaid::
+
+   flowchart LR
+      Runtime[Installed runtime package] --> Target[TypeSafeRegister::TypeSafeRegister]
+      SVD[Application-selected SVD] --> Generator[Application generation step]
+      Generator --> DeviceHeaders[Generated device headers]
+      Target --> Firmware[Firmware target]
+      DeviceHeaders --> Firmware
+
 Build This Documentation
 ------------------------
 

@@ -8,6 +8,22 @@ Pipeline
 
 The output is ``<build-directory>/generated/<PERIPHERAL>.hpp``. The test generator also emits ``TypeSafeRegisterConformance.cpp``, which includes every generated peripheral and verifies addresses, field masks, enum values, and array sizes at compile time. Generated files are build artifacts and should not be edited or committed. Change the Python generator or Jinja template when generated output needs to change.
 
+.. mermaid::
+
+   flowchart LR
+     Input[CMSIS-SVD file] --> Parser[cmsis-svd parser]
+     Input --> RangeFix[Numeric range extraction]
+     Parser --> Model[Validated generator model]
+     RangeFix --> Model
+     AliasJson[Optional atomic alias JSON] --> Model
+     Model --> Checks{Validation}
+     Checks -->|Invalid| Error[Contextual generation error]
+     Checks -->|Valid| Jinja[Jinja templates]
+     Jinja --> Headers[Peripheral headers]
+     Jinja --> Conformance[Conformance translation unit]
+     Headers --> Compiler[C++23 compiler]
+     Conformance --> Compiler
+
 Configuration
 -------------
 
@@ -48,3 +64,17 @@ The generator converts non-C++ identifier characters to underscores, prefixes id
 Generation rejects unknown access and side-effect values, unsupported register widths, fields outside their register, overlapping fields, invalid reset values, inconsistent array dimensions, and conflicting-width register aliases. Same-address views share host storage. Numeric write ranges are recovered directly from the XML to compensate for ``cmsis-svd`` versions that parse those bounds as booleans.
 
 Generated metadata includes field descriptions and bit ranges, enum names and values, write constraints, cluster paths, array dimensions, alternate-register relationships, and configured atomic aliases. The curated ``test/fixtures/generator.svd`` fixture covers these generator-specific behaviors independently of the external SVD corpus.
+
+.. mermaid::
+
+   flowchart TB
+     Peripheral --> Register
+     Peripheral --> Cluster
+     Cluster --> NestedRegister[Register or register array]
+     Register --> Fields
+     NestedRegister --> Fields
+     Fields --> Access[Access and side-effect policy]
+     Fields --> Constraint[Write constraint]
+     Fields --> EnumValues[Enumerated values]
+     Register --> Alias[Alternate and atomic aliases]
+     NestedRegister --> Dim[Dimension and index labels]

@@ -19,10 +19,10 @@ Repository Structure
        CMake --> Generator[Configured Python generator]
        Generator --> Template[Jinja peripheral template]
        Template --> Generated[Generated peripheral headers]
-    Template --> Conformance[Generated conformance checks]
+       Template --> Conformance[Generated conformance checks]
        Include[include/ runtime headers] --> Consumers
        Generated --> Consumers[Examples and Catch2 tests]
-    Conformance --> Consumers
+       Conformance --> Consumers
        Consumers --> Host[Host simulation]
        Consumers --> Target[Cross-compiled firmware]
 
@@ -45,10 +45,10 @@ During configuration, CMake chooses ``CHIP_MANUFACTURER`` and ``CHIP_FAMILY``, l
        CMake->>Python: Configure generateDefinition.py
        Developer->>CMake: Build test or example target
        CMake->>Python: Run generation dependency
-    Python->>SVD: Parse and validate peripherals, clusters, registers, fields
+       Python->>SVD: Parse and validate peripherals, clusters, registers, fields
        Python->>Jinja: Render each peripheral
        Jinja-->>CMake: generated/<PERIPHERAL>.hpp
-    Jinja-->>CMake: generated/TypeSafeRegisterConformance.cpp
+       Jinja-->>CMake: generated/TypeSafeRegisterConformance.cpp
        CMake->>CXX: Compile consumer with generated and include/ headers
 
 Runtime Model
@@ -61,10 +61,10 @@ Generated fields carry their bit range, access mode, write constraint, enumerate
    flowchart LR
        Application[Application code] --> Register[Generated Register object]
        Field[Generated field descriptor] --> Register
-    Register --> Constraint{Access, value, and side-effect constraints}
-    Constraint --> Backend{Selected backend}
-    Backend -->|Host build| Simulation[Address-keyed shared simulation]
-    Backend -->|Cross build| MMIO[Volatile memory-mapped I/O]
+       Register --> Constraint{Access, value, and side-effect constraints}
+       Constraint --> Backend{Selected backend}
+       Backend -->|Host build| Simulation[Address-keyed shared simulation]
+       Backend -->|Cross build| MMIO[Volatile memory-mapped I/O]
        Simulation --> Tests[Catch2 tests]
        MMIO --> Hardware[Peripheral register address]
 
