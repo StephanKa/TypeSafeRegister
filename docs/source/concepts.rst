@@ -6,26 +6,39 @@ Generated Types
 
 Each SVD peripheral becomes a header in the active build directory's ``generated/`` folder. A peripheral type exposes its registers as static objects, and each register owns generated field descriptor types. The generated metadata also records peripheral base addresses, register descriptions, interrupts, and address blocks.
 
-The core public headers in ``include/`` provide ``Register``, ``RegisterArray``, ``BitField``, ``EnumeratedField``, access markers, and compile-time metadata. Generated headers include these building blocks rather than duplicating their implementation.
+The core public headers in ``include/`` provide ``Register``, ``RegisterArray``, ``BitField``, ``EnumeratedField``, backend policies, access markers, and compile-time metadata. Generated headers include these building blocks rather than duplicating their implementation.
 
 Access Safety
 -------------
 
-The SVD access mode is encoded in each register and field type. ``READONLY`` objects permit reads but not writes; ``WRITEONLY`` objects permit writes but not reads; and ``READWRITE`` objects permit both. Attempts to use an unavailable operation fail through constrained C++ interfaces during compilation.
+The SVD access mode is encoded in each register and field type. ``READONLY`` objects permit reads, ``WRITEONLY`` objects permit writes, and ``READWRITE`` objects permit both. ``WRITEONCE`` and ``READWRITEONCE`` preserve the corresponding CMSIS-SVD access modes. Host simulation ignores writes after the first write to a write-once register until it is reset. Attempts to use an unavailable operation fail through constrained C++ interfaces during compilation.
 
-For ordinary fields, use ``read(field)`` to retrieve an unshifted value and ``replace(field, value)`` to update only that field. Single-bit fields can be combined with ``|=``, ``&=``, and ``^=``. ``write(field, value, OrAssign{})`` and related operation tags apply a selected read-modify-write operation for multi-bit fields. Enumerated fields use ``set(field, Enum::Value)``.
+For ordinary fields, use ``read(field)`` to retrieve an unshifted value and ``replace(field, value)`` to update only that field. ``tryReplace(field, value)`` checks SVD range and enumerated-value constraints, while ``replace<Field, Value>()`` performs the same check at compile time. Enumerated fields use ``set(field, Enum::Value)``, ``trySet(field, Enum::Value)``, and ``readEnum(field)``. ``readEnum`` returns ``std::expected`` so an undocumented hardware value remains observable as the error value.
+
+Read-modify-write operations are available only when the register is readable and writable and neither the register nor any of its fields declares an incompatible side effect. This applies to ``|=``, ``&=``, ``^=``, ``setBits()``, ``clearBits()``, ``toggleBits()``, ``replace()``, ``write()``, and ``modify()``. Use ``writeRaw(value)`` when a write-only command register requires one direct bus write.
 
 SVD Side Effects
 ----------------
 
-SVD ``modifiedWriteValues`` and ``readAction`` metadata are preserved by generated descriptors. Command-style fields expose ``clear()``, ``set()``, or ``toggle()`` for write-one operations. A field that clears on read must be accessed with ``readAndClear(field)`` rather than the ordinary ``read(field)`` interface.
+SVD ``modifiedWriteValues`` and ``readAction`` metadata are preserved by generated descriptors and register types. Command-style fields expose ``clear()``, ``set()``, or ``toggle()`` for one-to and zero-to operations. Fields using ``modifiedWriteValues=modify`` use ``writeModified(field, value)``. Register-level modified-write policies are applied by ``writeRaw()`` in host simulation and remain a single write on hardware.
+
+Use ``readWithAction(field)`` for fields that clear, set, or modify state when read. ``readAndClear(field)`` remains a constrained convenience operation for clear-on-read fields. Device-specific ``readAction=modify`` behavior has no universal CMSIS-SVD transformation, so host tests configure it with ``setReadModifyHook()``. Ordinary ``read()`` and ``operator()`` are unavailable when a read would have an SVD side effect.
 
 Host Simulation and Hardware
 ----------------------------
 
-For normal host builds, registers store a simulated value initialized from their SVD reset value, allowing unit tests to exercise register behavior. Cross compilation defines ``TYPESAFE_REGISTER_MMIO``; registers then read and write their fixed hardware address through volatile memory-mapped I/O.
+For normal host builds, ``details::SimulationBackend`` stores values by address and register width. Register aliases therefore observe the same state, array elements can be addressed dynamically, and SVD read/write side effects are modeled. ``reset()`` restores one register, ``SimulationBackend::resetAll()`` clears all simulated state, and simulation-only ``peek()`` observes state without triggering a read action.
+
+Cross compilation defines ``TYPESAFE_REGISTER_MMIO`` and selects ``details::MmioBackend``; registers then read and write their hardware address through volatile memory-mapped I/O. ``BasicRegister`` and ``BasicRegisterArray`` accept a custom backend for tracing or specialized tests, while the ``Register`` and ``RegisterArray`` aliases select the default backend.
 
 Hardware accesses are observable operations. Do not remove, duplicate, cache, or reorder register reads and writes without understanding the device reference manual. ``volatile`` preserves the access operation; it does not provide thread synchronization or atomicity.
+
+Register Arrays and Atomic Aliases
+----------------------------------
+
+``RegisterArray::at<Index>()`` retains compile-time bounds checking and a compile-time address. ``RegisterArray::at(index)`` returns ``std::expected<RuntimeRegisterRef, details::ArrayIndexError>`` for dynamic indexing. Generated ``dimIndex`` labels are emitted as a scoped enum and a string metadata table.
+
+Some devices provide write-only SET, CLEAR, or TOGGLE aliases. When an explicit atomic-alias map is configured, ``setBits()``, ``clearBits()``, and ``toggleBits()`` issue one write to that alias instead of an interrupt-sensitive read-modify-write. ``alternateRegister`` is treated as an overlapping register view and is not assumed to be atomic.
 
 Output
 ------

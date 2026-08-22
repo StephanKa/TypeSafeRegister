@@ -13,6 +13,8 @@ Options
 
 ``ENABLE_DOXYGEN`` builds the legacy ``doxygen-docs`` target. ``ENABLE_SPHINX`` builds the primary documentation workflow: Doxygen XML followed by Sphinx and Breathe. ``ENABLE_OUTPUT`` enables register dump output.
 
+``CMSIS_SVD_DATA_DIR`` selects the CMSIS-SVD data checkout and ``FETCH_CMSIS_SVD_DATA`` allows CMake to retrieve the supported vendor data. ``CHIP_MANUFACTURER`` and ``CHIP_FAMILY`` select the generated device. ``TYPESAFE_REGISTER_ATOMIC_ALIASES_FILE`` optionally names a JSON file containing absolute SET, CLEAR, and TOGGLE alias addresses.
+
 ``ENABLE_COVERAGE`` enables supported GCC or Clang coverage configuration. ``ENABLE_SANITIZER_ADDRESS``, ``ENABLE_SANITIZER_LEAK``, ``ENABLE_SANITIZER_UNDEFINED_BEHAVIOR``, ``ENABLE_SANITIZER_THREAD``, and ``ENABLE_SANITIZER_MEMORY`` control sanitizer instrumentation. ``ENABLE_IPO`` enables link-time optimization, and ``ENABLE_PCH`` enables the project precompiled-header option.
 
 Static Analysis and Formatting
@@ -33,3 +35,14 @@ Cross Compilation
 -----------------
 
 ``gcc-arm-debug`` and ``gcc-arm-release`` use the ARM Cortex-M4 GNU toolchain. Cross builds define ``TYPESAFE_REGISTER_MMIO``, produce embedded example artifacts such as ELF, binary, and Intel HEX files, and intentionally skip host-side tests.
+
+Installed Package
+-----------------
+
+The project installs its public headers and exports the ``TypeSafeRegister::TypeSafeRegister`` CMake target. Install a configured build tree with:
+
+.. code-block:: powershell
+
+   cmake --install <build-directory> --prefix <install-prefix>
+
+The Conan recipe exports the same header-only runtime as ``typesafe-register/1.0.0``. Generated device headers remain application-specific build artifacts and are not installed by the runtime package.

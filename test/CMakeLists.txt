@@ -8,7 +8,9 @@ SET(TEMPLATE_FOLDER_PATH ${CMAKE_CURRENT_SOURCE_DIR}/../templates)
 
 CONFIGURE_FILE(../templates/generator/generateDefinition.py.in generateDefinition.py @ONLY)
 
-ADD_EXECUTABLE(${PROJECT_NAME} tests.cpp)
+SET(GENERATED_CONFORMANCE_SOURCE ${CMAKE_CURRENT_BINARY_DIR}/generated/TypeSafeRegisterConformance.cpp)
+SET_SOURCE_FILES_PROPERTIES(${GENERATED_CONFORMANCE_SOURCE} PROPERTIES GENERATED TRUE)
+ADD_EXECUTABLE(${PROJECT_NAME} tests.cpp ${GENERATED_CONFORMANCE_SOURCE})
 TARGET_INCLUDE_DIRECTORIES(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated ../include)
 
 TARGET_LINK_LIBRARIES(${PROJECT_NAME} PRIVATE project_warnings project_options Catch2::Catch2WithMain)
@@ -46,3 +48,8 @@ CATCH_DISCOVER_TESTS(
         unittests.
         OUTPUT_SUFFIX
         .xml)
+
+    ADD_TEST(NAME generator.fixture
+        COMMAND ${Python_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/generator_tests.py
+            ${CMAKE_CURRENT_BINARY_DIR}/generateDefinition.py
+            ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/generator.svd)

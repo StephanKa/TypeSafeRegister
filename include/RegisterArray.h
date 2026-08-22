@@ -2,6 +2,43 @@
 
 #include <Register.h>
 #include <cstddef>
+#include <expected>
+
+template<typename Backend, typename RegisterWidth, typename RegisterType>
+  requires details::RegisterBackend<Backend, RegisterWidth>
+class RuntimeRegisterRef
+{
+  public:
+  constexpr RuntimeRegisterRef(const std::uintptr_t address, const RegisterWidth resetValue) : address_{ address }, resetValue_{ resetValue }
+  {
+  }
+
+  [[nodiscard]] RegisterWidth read() const
+    requires details::ReadConcept<RegisterType>
+  {
+    return Backend::template read<RegisterWidth>(address_, resetValue_);
+  }
+
+  void write(const RegisterWidth value)
+    requires details::WriteConcept<RegisterType>
+  {
+    Backend::template write<RegisterWidth>(address_, value, resetValue_);
+  }
+
+  void reset()
+  {
+    Backend::template reset<RegisterWidth>(address_, resetValue_);
+  }
+
+  [[nodiscard]] constexpr std::uintptr_t address() const
+  {
+    return address_;
+  }
+
+  private:
+  std::uintptr_t address_;
+  RegisterWidth resetValue_;
+};
 
 /**
  * @brief Represents an SVD register array with compile-time checked indices.
@@ -15,7 +52,8 @@
  * @tparam Name Generated register name.
  * @tparam Fields Generated field descriptor types.
  */
-template<typename RegisterWidth,
+template<typename Backend,
+  typename RegisterWidth,
   std::uintptr_t BaseAddress,
   RegisterWidth ResetValue,
   typename RegisterType,
@@ -23,7 +61,8 @@ template<typename RegisterWidth,
   std::size_t Count,
   std::uintptr_t Increment,
   typename... Fields>
-class RegisterArray
+    requires details::RegisterBackend<Backend, RegisterWidth>
+class BasicRegisterArray
 {
   public:
     template<std::size_t Index>
@@ -33,10 +72,38 @@ class RegisterArray
      * @tparam Index Zero-based array index, constrained to `Index < Count`.
      * @return Reference to the selected register instance.
      */
-    [[nodiscard]] static Register<RegisterWidth, BaseAddress + (Index * Increment), ResetValue, RegisterType, Name, Fields...> &at()
+    [[nodiscard]] static BasicRegister<Backend,
+      RegisterWidth,
+      BaseAddress + (Index * Increment),
+      ResetValue,
+      RegisterType,
+      Name,
+      details::ModifiedWriteValue::None,
+      details::ReadAction::None,
+      details::AtomicAliasInfo{},
+      Fields...> &at()
     {
-        static Register<RegisterWidth, BaseAddress + (Index * Increment), ResetValue, RegisterType, Name, Fields...> instance;
+      static BasicRegister<Backend,
+        RegisterWidth,
+        BaseAddress + (Index * Increment),
+        ResetValue,
+        RegisterType,
+        Name,
+        details::ModifiedWriteValue::None,
+        details::ReadAction::None,
+        details::AtomicAliasInfo{},
+        Fields...>
+        instance;
         return instance;
+    }
+
+    /** @brief Return a checked runtime-indexed register reference. */
+    [[nodiscard]] static std::expected<RuntimeRegisterRef<Backend, RegisterWidth, RegisterType>, details::ArrayIndexError> at(const std::size_t index)
+    {
+      if (index >= Count) {
+        return std::unexpected(details::ArrayIndexError::OutOfBounds);
+      }
+      return RuntimeRegisterRef<Backend, RegisterWidth, RegisterType>{ BaseAddress + (index * Increment), ResetValue };
     }
 
     /**
@@ -48,3 +115,21 @@ class RegisterArray
         return Count;
     }
 };
+
+template<typename RegisterWidth,
+  std::uintptr_t BaseAddress,
+  RegisterWidth ResetValue,
+  typename RegisterType,
+  details::FixedString Name,
+  std::size_t Count,
+  std::uintptr_t Increment,
+  typename... Fields>
+using RegisterArray = BasicRegisterArray<details::DefaultRegisterBackend,
+  RegisterWidth,
+  BaseAddress,
+  ResetValue,
+  RegisterType,
+  Name,
+  Count,
+  Increment,
+  Fields...>;

@@ -18,6 +18,7 @@ PUBLIC_HEADERS = (
     "BitField.h",
     "EnumeratedField.h",
     "Output.h",
+    "RegisterBackend.h",
     "Register.h",
     "RegisterArray.h",
 )

@@ -9,6 +9,7 @@ SET(TYPESAFE_REGISTER_PUBLIC_HEADERS
         BitField.h
         EnumeratedField.h
         Output.h
+        RegisterBackend.h
         Register.h
         RegisterArray.h)
 

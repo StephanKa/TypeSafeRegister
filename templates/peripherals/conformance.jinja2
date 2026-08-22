@@ -1,0 +1,25 @@
+// Generated compile-time conformance checks. Do not edit.
+{% for peripheral in peripherals %}
+#include <{{ peripheral.identifier }}.hpp>
+{% endfor %}
+
+{% for peripheral in peripherals %}
+static_assert({{ peripheral.identifier }}::info.baseAddress == {{ peripheral.identifier }}::base_address);
+static_assert({{ peripheral.identifier }}::info.registerCount == {{ peripheral.identifier }}::register_info.size());
+{% for register in peripheral.registers %}
+static_assert({{ peripheral.identifier }}::{{ register.identifier }}_field_info.size() == {{ register.fields | length }}U);
+{% for field in register.fields %}
+static_assert({{ peripheral.identifier }}::{{ register.identifier }}_Fields::{{ field.identifier }}.mask
+              == details::getMask<{{ field.register_width_type }}>({{ field.offset }}U, {{ field.width }}U));
+{% if field.enum_values %}
+{% for value in field.enum_values %}
+static_assert({{ peripheral.identifier }}::{{ register.identifier }}_Fields::{{ field.identifier }}.accepts(
+  {{ peripheral.identifier }}::{{ register.identifier }}_Fields::Enums::{{ field.identifier }}::{{ value.identifier }}));
+{% endfor %}
+{% endif %}
+{% endfor %}
+{% endfor %}
+{% for array in peripheral.arrays %}
+static_assert(decltype({{ peripheral.identifier }}::{{ array.identifier }})::size() == {{ array.count }}U);
+{% endfor %}
+{% endfor %}

@@ -88,7 +88,7 @@ int main()
     details::print("CRC::DR.read():{}\n", CRC::DR.read(CRC::DR_Fields::DR));
     details::print("RNG::SR.read():{}\n", RNG::SR.read(RNG::SR_Fields::DRDY));
     details::print("RNG::SR():{}\n", RNG::SR());
-    DCMI::ICR |= DCMI::ICR_Fields::ERR_ISC | DCMI::ICR_Fields::FRAME_ISC;
+    DCMI::ICR.writeRaw(DCMI::ICR_Fields::ERR_ISC | DCMI::ICR_Fields::FRAME_ISC);
     // dump register map
     DCMI::CR.dump();
     return static_cast<int>(RNG::SR());
@@ -258,12 +258,57 @@ Register name:    SHORTS
 
 - C++23 default build with concepts, `std::expected`, and `std::format` output
 - Compile-time register access checks, field ownership checks, and SVD metadata
+- Read-modify-write operations are available only when both register access and SVD side-effect policies make them safe; `writeRaw()` provides an explicit single hardware write
+- Typed enum decoding returns `std::expected`, preserving unknown hardware values instead of manufacturing enum values
+- SVD `modifiedWriteValues`, `readAction`, write constraints, write-once access, arrays, aliases, clusters, and `dimIndex` labels are preserved or validated
+- The host simulation backend shares storage by address, models SVD side effects, supports aliases and runtime array indexing, and accepts hooks for device-specific `readAction=modify` behavior
+- Generated field, enum, register-array, cluster, interrupt, and address-block metadata is available at compile time
+- Every generated peripheral participates in compile-time conformance checks; a curated SVD fixture covers generator-only behavior
 - `ENABLE_OUTPUT` selects `std::format` for C++20+; only explicit pre-C++20 compatibility builds use `{fmt}`
 - `-DENABLE_AMALGAMATION=ON` generates `generated/include/TypeSafeRegister.hpp`, a single header containing all public runtime register types. Build the `TypeSafeRegisterAmalgamation` target to generate it. Device-specific SVD peripheral headers remain generated separately.
 - Type-safe access prevents fields from one register being used with another register
 - Support for CMSIS-SVD device families, including STMicro and Nordic examples
 - Host-side simulation and embedded MMIO generation from the same SVD input
 - Optional register-map dumps for development through `ENABLE_OUTPUT`
+
+## Safe Register Operations
+
+Use `writeRaw(value)` for write-only command registers. Named `setBits()`, `clearBits()`, `toggleBits()`, `replace()`, and `modify()` are constrained to registers where a read-modify-write transaction is valid. Generated write-one/zero command fields expose `clear(field)`, `set(field)`, or `toggle(field)` instead.
+
+Enumerated fields support `readEnum(field)` and `trySet(field, value)`. Numeric fields support `tryReplace(field, value)` and `replace<Field, Value>()`; these validate generated SVD ranges and enumerated-value constraints. Register arrays retain zero-overhead `at<Index>()` and add checked runtime `at(index)` returning `std::expected`.
+
+Host builds use `details::SimulationBackend`; embedded builds select `details::MmioBackend` through `TYPESAFE_REGISTER_MMIO`. `BasicRegister` and `BasicRegisterArray` accept a custom backend for tracing or test doubles. `peek()` is intentionally available only on simulated registers.
+
+## Atomic Register Aliases
+
+Atomic SET/CLEAR/TOGGLE addresses are device-specific and are not inferred from SVD `alternateRegister`. Supply an optional JSON file at configure time:
+
+```json
+{
+  "GPIOA.ODR": {
+    "set": 1073872944,
+    "clear": 1073872948,
+    "toggle": 1073872952
+  }
+}
+```
+
+```powershell
+cmake --preset win32-gcc-x64-mingw-debug -DTYPESAFE_REGISTER_ATOMIC_ALIASES_FILE=C:/path/to/aliases.json
+```
+
+When configured, named bit operations use one write to the corresponding hardware alias. Host simulation applies the equivalent operation to the primary register state.
+
+## Package Consumption
+
+The install tree exports the `TypeSafeRegister::TypeSafeRegister` target:
+
+```cmake
+find_package(TypeSafeRegister CONFIG REQUIRED)
+target_link_libraries(firmware PRIVATE TypeSafeRegister::TypeSafeRegister)
+```
+
+Install with `cmake --install <build-directory> --prefix <prefix>`. The Conan recipe packages the same runtime headers as `typesafe-register/1.0.0`; generated device headers remain application build artifacts.
 
 ## Development
 
@@ -290,5 +335,4 @@ main:                                   # @main
 
 ## To-Do
 
-- generate tests for all peripherals
 - remove duplicate code in CMake

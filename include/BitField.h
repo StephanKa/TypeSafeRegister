@@ -24,7 +24,8 @@ template<typename T,
   typename FieldType = READWRITE,
   typename RegisterWidth = std::uint32_t,
   details::ModifiedWriteValue ModifiedWrite = details::ModifiedWriteValue::None,
-  details::ReadAction Read = details::ReadAction::None>
+    details::ReadAction Read = details::ReadAction::None,
+    details::WriteConstraint Constraint = {}>
 struct BitField
 {
     static_assert(std::is_unsigned_v<RegisterWidth>, "Register width must be an unsigned integral type");
@@ -39,8 +40,21 @@ struct BitField
     static constexpr auto mask = details::getMask<RegisterWidth>(BitOffset, BitWidth);
     static constexpr auto modifiedWriteValue = ModifiedWrite;
     static constexpr auto readAction = Read;
+    static constexpr auto writeConstraint = Constraint;
     static constexpr std::string_view name{ static_cast<std::string_view>(Name) };
     constexpr static FieldType Type{};
+
+    [[nodiscard]] static constexpr bool accepts(const RegisterWidth value)
+    {
+        const auto maximumValue = bitWidth == std::numeric_limits<RegisterWidth>::digits
+                                  ? std::numeric_limits<RegisterWidth>::max()
+                                  : static_cast<RegisterWidth>((RegisterWidth{ 1 } << bitWidth) - RegisterWidth{ 1 });
+        if (value > maximumValue) {
+            return false;
+        }
+        return Constraint.kind != details::WriteConstraintKind::Range
+               || (value >= Constraint.minimum && value <= Constraint.maximum);
+    }
 
     template<typename U>
         requires details::NotSameType<T, U>

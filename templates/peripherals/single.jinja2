@@ -36,16 +36,29 @@ namespace {{ peripheral.identifier }}
 {% for field in register.fields %}
         // Bit {{ field.offset }}{% if field.width > 1 %} - {{ field.offset + field.width - 1 }}{% endif %}: {{ field.description }}
 {% if field.enum_values %}
-        inline constexpr auto {{ field.identifier }} = EnumeratedField<Enums::{{ field.identifier }}, {{ field.offset }}, {{ field.width }}, "{{ field.identifier }}", {{ field.access }}, {{ field.register_width_type }}, {{ field.modified_write_value }}, {{ field.read_action }}>{};
+    inline constexpr auto {{ field.identifier }} = EnumeratedField<Enums::{{ field.identifier }}, {{ field.offset }}, {{ field.width }}, "{{ field.identifier }}", {{ field.access }}, {{ field.register_width_type }}, {{ field.modified_write_value }}, {{ field.read_action }}, details::WriteConstraint{ {{ field.write_constraint.kind }}, {{ field.write_constraint.minimum }}U, {{ field.write_constraint.maximum }}U }, details::EnumValues<Enums::{{ field.identifier }}{% for value in field.enum_values %}, Enums::{{ field.identifier }}::{{ value.identifier }}{% endfor %}>>{};
 {% else %}
-    inline constexpr auto {{ field.identifier }} = BitField<PeripheralTag, {{ field.offset }}, {{ field.width }}, "{{ field.identifier }}", {{ field.access }}, {{ field.register_width_type }}, {{ field.modified_write_value }}, {{ field.read_action }}>{};
+    inline constexpr auto {{ field.identifier }} = BitField<PeripheralTag, {{ field.offset }}, {{ field.width }}, "{{ field.identifier }}", {{ field.access }}, {{ field.register_width_type }}, {{ field.modified_write_value }}, {{ field.read_action }}, details::WriteConstraint{ {{ field.write_constraint.kind }}, {{ field.write_constraint.minimum }}U, {{ field.write_constraint.maximum }}U }>{};
 {% endif %}
         static_assert({{ field.identifier }}.mask == details::getMask<{{ field.register_width_type }}>({{ field.offset }}, {{ field.width }}));
 {% endfor %}
     }// namespace {{ register.identifier }}_Fields
 
+{% for field in register.fields if field.enum_values %}
+    inline constexpr std::array<details::EnumeratedValueInfo, {{ field.enum_values | length }}> {{ register.identifier }}_{{ field.identifier }}_values{
+{% for value in field.enum_values %}
+        details::EnumeratedValueInfo{ "{{ value.name }}", {{ value.description | cpp_string }}, {{ value.value }}U },
+{% endfor %}
+    };
+{% endfor %}
+    inline constexpr std::array<details::FieldInfo, {{ register.fields | length }}> {{ register.identifier }}_field_info{
+{% for field in register.fields %}
+        details::FieldInfo{ "{{ field.name }}", {{ field.description | cpp_string }}, {{ field.offset }}, {{ field.width }}, {{ field.metadata_access }}, {{ field.modified_write_value }}, {{ field.read_action }}, details::WriteConstraint{ {{ field.write_constraint.kind }}, {{ field.write_constraint.minimum }}U, {{ field.write_constraint.maximum }}U }, {{ field.enum_values | length }} },
+{% endfor %}
+    };
+
     /** @brief {{ register.description }} */
-    inline Register<{{ register.width_type }}, base_address + 0x{{ "%x" | format(register.offset) }}U, 0x{{ "%x" | format(register.reset_value) }}U, {{ register.access }}, "{{ register.identifier }}"
+    inline PolicyRegister<{{ register.width_type }}, base_address + 0x{{ "%x" | format(register.offset) }}U, 0x{{ "%x" | format(register.reset_value) }}U, {{ register.access }}, "{{ register.identifier }}", {{ register.modified_write_value }}, {{ register.read_action }}, details::AtomicAliasInfo{ 0x{{ "%x" | format(register.atomic_aliases['set']) }}U, 0x{{ "%x" | format(register.atomic_aliases['clear']) }}U, 0x{{ "%x" | format(register.atomic_aliases['toggle']) }}U }
 {% for field in register.fields %}
         , decltype({{ register.identifier }}_Fields::{{ field.identifier }})
 {% endfor %}> {{ register.identifier }}{};
@@ -69,23 +82,75 @@ namespace {{ peripheral.identifier }}
 {% endif %}
 {% for field in array.fields %}
 {% if field.enum_values %}
-    inline constexpr auto {{ field.identifier }} = EnumeratedField<Enums::{{ field.identifier }}, {{ field.offset }}, {{ field.width }}, "{{ field.identifier }}", {{ field.access }}, {{ field.register_width_type }}, {{ field.modified_write_value }}, {{ field.read_action }}>{};
+    inline constexpr auto {{ field.identifier }} = EnumeratedField<Enums::{{ field.identifier }}, {{ field.offset }}, {{ field.width }}, "{{ field.identifier }}", {{ field.access }}, {{ field.register_width_type }}, {{ field.modified_write_value }}, {{ field.read_action }}, details::WriteConstraint{ {{ field.write_constraint.kind }}, {{ field.write_constraint.minimum }}U, {{ field.write_constraint.maximum }}U }, details::EnumValues<Enums::{{ field.identifier }}{% for value in field.enum_values %}, Enums::{{ field.identifier }}::{{ value.identifier }}{% endfor %}>>{};
 {% else %}
-    inline constexpr auto {{ field.identifier }} = BitField<PeripheralTag, {{ field.offset }}, {{ field.width }}, "{{ field.identifier }}", {{ field.access }}, {{ field.register_width_type }}, {{ field.modified_write_value }}, {{ field.read_action }}>{};
+    inline constexpr auto {{ field.identifier }} = BitField<PeripheralTag, {{ field.offset }}, {{ field.width }}, "{{ field.identifier }}", {{ field.access }}, {{ field.register_width_type }}, {{ field.modified_write_value }}, {{ field.read_action }}, details::WriteConstraint{ {{ field.write_constraint.kind }}, {{ field.write_constraint.minimum }}U, {{ field.write_constraint.maximum }}U }>{};
 {% endif %}
 {% endfor %}
     }// namespace {{ array.identifier }}_Fields
+
+{% if array.indices %}
+    enum class {{ array.identifier }}_Index : std::size_t
+    {
+{% for index in array.indices %}
+        {{ index.identifier }} = {{ index.value }},
+{% endfor %}
+    };
+{% endif %}
 
     inline constexpr RegisterArray<{{ array.width_type }}, base_address + 0x{{ "%x" | format(array.offset) }}U, 0x{{ "%x" | format(array.reset_value) }}U, {{ array.access }}, "{{ array.identifier }}", {{ array.count }}, 0x{{ "%x" | format(array.increment) }}U
 {% for field in array.fields %}
         , decltype({{ array.identifier }}_Fields::{{ field.identifier }})
 {% endfor %}> {{ array.identifier }}{};
+{% if array.indices %}
+    [[nodiscard]] inline auto {{ array.identifier }}_at(const {{ array.identifier }}_Index index)
+    {
+        return {{ array.identifier }}.at(static_cast<std::size_t>(index));
+    }
+    inline constexpr std::array<std::string_view, {{ array.indices | length }}> {{ array.identifier }}_index_labels{
+{% for index in array.indices %}
+        "{{ index.label }}",
 {% endfor %}
+    };
+{% endif %}
+{% endfor %}
+
+    namespace Clusters
+    {
+{% for register in peripheral.registers if register.cluster_identifiers %}
+{% for cluster in register.cluster_identifiers %}
+    namespace {{ cluster }}
+    {
+{% endfor %}
+        namespace {{ register.leaf_identifier }}_Fields = ::{{ peripheral.identifier }}::{{ register.identifier }}_Fields;
+        inline auto &{{ register.leaf_identifier }} = ::{{ peripheral.identifier }}::{{ register.identifier }};
+{% for cluster in register.cluster_identifiers | reverse %}
+    }// namespace {{ cluster }}
+{% endfor %}
+{% endfor %}
+{% for array in peripheral.arrays if array.cluster_identifiers %}
+{% for cluster in array.cluster_identifiers %}
+    namespace {{ cluster }}
+    {
+{% endfor %}
+        namespace {{ array.leaf_identifier }}_Fields = ::{{ peripheral.identifier }}::{{ array.identifier }}_Fields;
+        inline constexpr auto &{{ array.leaf_identifier }} = ::{{ peripheral.identifier }}::{{ array.identifier }};
+{% for cluster in array.cluster_identifiers | reverse %}
+    }// namespace {{ cluster }}
+{% endfor %}
+{% endfor %}
+    }// namespace Clusters
 
     /** @brief Metadata for registers declared by this peripheral. */
     inline constexpr std::array<details::RegisterInfo, {{ peripheral.registers | length }}> register_info{
 {% for register in peripheral.registers %}
-        details::RegisterInfo{ "{{ register.name }}", {{ register.description | cpp_string }}, base_address + 0x{{ "%x" | format(register.offset) }}U, 0x{{ "%x" | format(register.reset_value) }}U, {{ register.width }}, {{ register.metadata_access }}, {{ register.modified_write_value }}, {{ register.read_action }} },
+        details::RegisterInfo{ "{{ register.name }}", {{ register.description | cpp_string }}, base_address + 0x{{ "%x" | format(register.offset) }}U, 0x{{ "%x" | format(register.reset_value) }}U, {{ register.width }}, {{ register.metadata_access }}, {{ register.modified_write_value }}, {{ register.read_action }}, "{{ register.cluster_path }}", "{{ register.alternate_register }}", "{{ register.alternate_group }}", {{ register.fields | length }}, details::AtomicAliasInfo{ 0x{{ "%x" | format(register.atomic_aliases['set']) }}U, 0x{{ "%x" | format(register.atomic_aliases['clear']) }}U, 0x{{ "%x" | format(register.atomic_aliases['toggle']) }}U } },
+{% endfor %}
+    };
+
+    inline constexpr std::array<details::RegisterArrayInfo, {{ peripheral.arrays | length }}> register_array_info{
+{% for array in peripheral.arrays %}
+        details::RegisterArrayInfo{ "{{ array.name }}", base_address + 0x{{ "%x" | format(array.offset) }}U, {{ array.count }}, 0x{{ "%x" | format(array.increment) }}U, "{{ array.cluster_path }}" },
 {% endfor %}
     };
 

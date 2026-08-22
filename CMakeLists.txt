@@ -36,6 +36,7 @@ FIND_PACKAGE(Python COMPONENTS Interpreter REQUIRED)
 FIND_PACKAGE(Git REQUIRED)
 
 SET(CMSIS_SVD_DATA_DIR "${CMAKE_BINARY_DIR}/cmsis-svd-data" CACHE PATH "Path to a cmsis-svd-data checkout")
+SET(TYPESAFE_REGISTER_ATOMIC_ALIASES_FILE "" CACHE FILEPATH "Optional JSON file containing atomic set/clear/toggle register aliases")
 OPTION(FETCH_CMSIS_SVD_DATA "Download cmsis-svd-data during CMake configuration" OFF)
 
 EXECUTE_PROCESS(
@@ -75,13 +76,41 @@ IF (NOT EXISTS "${CMSIS_SVD_DATA_DIR}/data")
 ENDIF ()
 
 # Set the project name to your project name, my project isn't very descriptive
-PROJECT(TypeSafeRegister CXX)
+PROJECT(TypeSafeRegister VERSION 1.0.0 LANGUAGES CXX)
 INCLUDE(cmake/StandardProjectSettings.cmake)
 INCLUDE(cmake/PreventInSourceBuilds.cmake)
+INCLUDE(GNUInstallDirs)
+INCLUDE(CMakePackageConfigHelpers)
 
 # Link this 'library' to set the c++ standard / compile-time options requested
 ADD_LIBRARY(project_options INTERFACE)
 TARGET_COMPILE_FEATURES(project_options INTERFACE cxx_std_${CMAKE_CXX_STANDARD})
+
+ADD_LIBRARY(TypeSafeRegister INTERFACE)
+ADD_LIBRARY(TypeSafeRegister::TypeSafeRegister ALIAS TypeSafeRegister)
+TARGET_COMPILE_FEATURES(TypeSafeRegister INTERFACE cxx_std_23)
+TARGET_INCLUDE_DIRECTORIES(TypeSafeRegister INTERFACE
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+
+INSTALL(TARGETS TypeSafeRegister EXPORT TypeSafeRegisterTargets)
+INSTALL(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+INSTALL(EXPORT TypeSafeRegisterTargets
+    FILE TypeSafeRegisterTargets.cmake
+    NAMESPACE TypeSafeRegister::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/TypeSafeRegister)
+CONFIGURE_PACKAGE_CONFIG_FILE(
+    cmake/TypeSafeRegisterConfig.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/TypeSafeRegisterConfig.cmake
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/TypeSafeRegister)
+WRITE_BASIC_PACKAGE_VERSION_FILE(
+    ${CMAKE_CURRENT_BINARY_DIR}/TypeSafeRegisterConfigVersion.cmake
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMajorVersion)
+INSTALL(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/TypeSafeRegisterConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/TypeSafeRegisterConfigVersion.cmake
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/TypeSafeRegister)
 
 IF (CMAKE_CXX_COMPILER_ID MATCHES ".*Clang")
     OPTION(ENABLE_BUILD_WITH_TIME_TRACE "Enable -ftime-trace to generate time tracing .json files on clang" OFF)

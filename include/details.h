@@ -17,18 +17,33 @@ struct WRITEONLY
 {
 };
 
+struct WRITEONCE
+{
+};
+
 struct READWRITE
   : READONLY
   , WRITEONLY
 {
 };
 
+struct READWRITEONCE
+    : READONLY
+    , WRITEONCE
+{
+};
+
 namespace details {
 template<typename T>
-concept WriteConcept = std::is_same_v<std::remove_cvref_t<T>, READWRITE> || std::is_same_v<std::remove_cvref_t<T>, WRITEONLY>;
+concept WriteConcept = std::is_same_v<std::remove_cvref_t<T>, READWRITE> || std::is_same_v<std::remove_cvref_t<T>, WRITEONLY>
+                       || std::is_same_v<std::remove_cvref_t<T>, WRITEONCE> || std::is_same_v<std::remove_cvref_t<T>, READWRITEONCE>;
 
 template<typename T>
-concept ReadConcept = std::is_same_v<std::remove_cvref_t<T>, READWRITE> || std::is_same_v<std::remove_cvref_t<T>, READONLY>;
+concept ReadConcept = std::is_same_v<std::remove_cvref_t<T>, READWRITE> || std::is_same_v<std::remove_cvref_t<T>, READONLY>
+                      || std::is_same_v<std::remove_cvref_t<T>, READWRITEONCE>;
+
+template<typename T>
+concept ReadWriteConcept = ReadConcept<T> && WriteConcept<T>;
 
 template<typename T, typename U>
 concept NotSameType = !std::is_same_v<std::remove_cvref_t<T>, U> && std::is_class_v<std::remove_cvref_t<T>> && std::is_class_v<U>;
@@ -73,7 +88,9 @@ using namespace std::string_view_literals;
 
 constexpr auto TypeMap = CompileTimeMap<const std::type_info *, BitType>(Element{ .key = &typeid(READONLY), .value = BitType{ "R"sv } },
   Element{ .key = &typeid(WRITEONLY), .value = BitType{ "W"sv } },
-  Element{ .key = &typeid(READWRITE), .value = BitType{ "R/W"sv } });
+    Element{ .key = &typeid(READWRITE), .value = BitType{ "R/W"sv } },
+    Element{ .key = &typeid(WRITEONCE), .value = BitType{ "W1"sv } },
+    Element{ .key = &typeid(READWRITEONCE), .value = BitType{ "R/W1"sv } });
 #endif
 
 }// namespace details

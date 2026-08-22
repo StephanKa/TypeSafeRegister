@@ -6,9 +6,9 @@ TypeSafeRegister separates device descriptions, code generation, reusable C++ im
 Repository Structure
 --------------------
 
-``include/`` is the reusable header-only implementation. It defines register, register-array, bit-field, enumerated-field, access-control, metadata, and output types.
+``include/`` is the reusable header-only implementation. It defines register, register-array, runtime-array-reference, bit-field, enumerated-field, backend, access-control, metadata, and output types.
 
-``templates/`` contains the Python generator template and the Jinja peripheral-header template. These transform SVD metadata into C++ namespaces, field descriptors, register objects, and metadata tables.
+``templates/`` contains the Python generator template and Jinja templates. These validate SVD data and transform it into C++ namespaces, field descriptors, policy-aware register objects, metadata tables, and a conformance translation unit.
 
 ``examples/`` contains STMicro and Nordic programs. ``test/`` contains Catch2 tests that run against simulated generated registers. ``cmake/`` provides dependency setup, toolchains, warnings, formatting, static analysis, Doxygen, and Sphinx integration. ``docs/`` contains this Sphinx documentation source.
 
@@ -19,8 +19,10 @@ Repository Structure
        CMake --> Generator[Configured Python generator]
        Generator --> Template[Jinja peripheral template]
        Template --> Generated[Generated peripheral headers]
+    Template --> Conformance[Generated conformance checks]
        Include[include/ runtime headers] --> Consumers
        Generated --> Consumers[Examples and Catch2 tests]
+    Conformance --> Consumers
        Consumers --> Host[Host simulation]
        Consumers --> Target[Cross-compiled firmware]
 
@@ -43,28 +45,32 @@ During configuration, CMake chooses ``CHIP_MANUFACTURER`` and ``CHIP_FAMILY``, l
        CMake->>Python: Configure generateDefinition.py
        Developer->>CMake: Build test or example target
        CMake->>Python: Run generation dependency
-       Python->>SVD: Parse peripherals, registers, fields
+    Python->>SVD: Parse and validate peripherals, clusters, registers, fields
        Python->>Jinja: Render each peripheral
        Jinja-->>CMake: generated/<PERIPHERAL>.hpp
+    Jinja-->>CMake: generated/TypeSafeRegisterConformance.cpp
        CMake->>CXX: Compile consumer with generated and include/ headers
 
 Runtime Model
 -------------
 
-Generated fields carry their bit range, access mode, and SVD side-effect metadata as template arguments. ``Register`` uses those descriptors to constrain its read and write functions. This gives host tests a normal in-memory representation while preserving real volatile loads and stores for cross-compiled hardware builds.
+Generated fields carry their bit range, access mode, write constraint, enumerated values, and SVD side-effect metadata as template arguments. Generated ``PolicyRegister`` instances also retain register-level side effects and optional atomic alias addresses. ``BasicRegister`` uses that information to remove unsafe reads and read-modify-write operations from overload resolution.
 
 .. mermaid::
 
    flowchart LR
        Application[Application code] --> Register[Generated Register object]
        Field[Generated field descriptor] --> Register
-       Register --> Constraint{Access and side-effect constraints}
-       Constraint -->|Host build| Simulation[Reset-value-backed simulation]
-       Constraint -->|Cross build| MMIO[Volatile memory-mapped I/O]
+    Register --> Constraint{Access, value, and side-effect constraints}
+    Constraint --> Backend{Selected backend}
+    Backend -->|Host build| Simulation[Address-keyed shared simulation]
+    Backend -->|Cross build| MMIO[Volatile memory-mapped I/O]
        Simulation --> Tests[Catch2 tests]
        MMIO --> Hardware[Peripheral register address]
 
-The same public operation can therefore be tested on the host and used on a target. The behavior is intentionally not identical at the storage layer: host simulation makes tests deterministic, while hardware reads and writes are observable device operations that must follow the peripheral reference manual.
+``Register`` and ``RegisterArray`` are compatibility aliases that select ``details::DefaultRegisterBackend``. Host builds select ``SimulationBackend`` and cross builds select ``MmioBackend``. Advanced users can instantiate ``BasicRegister`` or ``BasicRegisterArray`` with another backend satisfying the backend concept.
+
+Simulation storage is keyed by address and width, so overlapping SVD register views and runtime array references share state. It models reset values, write-once access, modified writes, and clear/set read actions. Device-specific ``readAction=modify`` behavior is supplied through a hook. MMIO operations remain direct volatile loads or stores; configured atomic aliases replace eligible read-modify-write sequences with one alias write.
 
 Documentation Flow
 ------------------

@@ -2,6 +2,7 @@
 #include <SvdTypes.h>
 #include <cstdint>
 #include <details.h>
+#include <expected>
 #include <utility>
 
 /**
@@ -23,17 +24,35 @@ template<typename Enum,
   typename FieldType = READWRITE,
   typename RegisterWidth = std::uint32_t,
   details::ModifiedWriteValue ModifiedWrite = details::ModifiedWriteValue::None,
-  details::ReadAction Read = details::ReadAction::None>
+  details::ReadAction Read = details::ReadAction::None,
+  details::WriteConstraint Constraint = {},
+  typename Values = details::AnyEnumValue<Enum>>
 struct EnumeratedField
 {
+    static_assert(std::is_unsigned_v<RegisterWidth>, "Register width must be an unsigned integral type");
+    static_assert(BitOffset <= std::numeric_limits<RegisterWidth>::digits && BitWidth <= std::numeric_limits<RegisterWidth>::digits - BitOffset,
+      "Bit field exceeds register width");
+
     static constexpr auto bitOffset = BitOffset;
     static constexpr auto bitWidth = BitWidth;
     static constexpr auto mask = details::getMask<RegisterWidth>(BitOffset, BitWidth);
     static constexpr auto modifiedWriteValue = ModifiedWrite;
     static constexpr auto readAction = Read;
+    static constexpr auto writeConstraint = Constraint;
     static constexpr std::string_view name{ static_cast<std::string_view>(Name) };
     constexpr static FieldType Type{};
     using EnumType = Enum;
+
+    [[nodiscard]] static constexpr bool accepts(const Enum value)
+    {
+      const auto rawValue = static_cast<RegisterWidth>(std::to_underlying(value));
+      const auto maximumValue = bitWidth == std::numeric_limits<RegisterWidth>::digits
+                    ? std::numeric_limits<RegisterWidth>::max()
+                    : static_cast<RegisterWidth>((RegisterWidth{ 1 } << bitWidth) - RegisterWidth{ 1 });
+      const bool inRange = rawValue <= maximumValue && (Constraint.kind != details::WriteConstraintKind::Range
+                                || (rawValue >= Constraint.minimum && rawValue <= Constraint.maximum));
+      return inRange && Values::contains(value);
+    }
 
     /**
      * @brief Encode an unshifted enum value at this field's bit position.
@@ -43,5 +62,15 @@ struct EnumeratedField
     [[nodiscard]] static constexpr RegisterWidth encode(const Enum value)
     {
         return static_cast<RegisterWidth>((std::to_underlying(value) << bitOffset) & mask);
+    }
+
+    /** @brief Decode a raw field value, rejecting undocumented enum values. */
+    [[nodiscard]] static constexpr std::expected<Enum, RegisterWidth> decode(const RegisterWidth value)
+    {
+      const auto decoded = static_cast<Enum>(value);
+      if (!Values::contains(decoded)) {
+        return std::unexpected(value);
+      }
+      return decoded;
     }
 };

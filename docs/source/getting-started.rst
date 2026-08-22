@@ -25,6 +25,24 @@ On Windows with MSYS2 MinGW, configure, build, and test with:
 
 For Visual Studio 2022, replace the preset with ``windows-2022-debug``. Linux CI supports GCC 14 through 16 and Clang 20 through 22; for example, use ``clang-22-debug``.
 
+Consume the Installed Library
+-----------------------------
+
+Install the runtime headers and CMake package from an existing build tree:
+
+.. code-block:: powershell
+
+   cmake --install build/debug/win32-gcc-x64-mingw-debug --prefix C:/TypeSafeRegister
+
+Consumers can then use the exported interface target:
+
+.. code-block:: cmake
+
+   find_package(TypeSafeRegister CONFIG REQUIRED)
+   target_link_libraries(firmware PRIVATE TypeSafeRegister::TypeSafeRegister)
+
+The Conan package reference is ``typesafe-register/1.0.0`` and exports the same CMake target name. Device-specific generated headers are produced by the consuming firmware's selected SVD rather than bundled into the runtime package.
+
 Build This Documentation
 ------------------------
 

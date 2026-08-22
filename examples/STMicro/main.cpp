@@ -14,7 +14,7 @@ int main()
     details::print("RNG::SR.read():{}\n", RNG::SR.read(RNG::SR_Fields::DRDY));
     details::print("RNG::SR():{}\n", RNG::SR());
 #endif
-    DCMI::ICR |= DCMI::ICR_Fields::ERR_ISC | DCMI::ICR_Fields::FRAME_ISC;
+    DCMI::ICR.writeRaw(DCMI::ICR_Fields::ERR_ISC | DCMI::ICR_Fields::FRAME_ISC);
     //  dump register map
     DCMI::CR.dump();
     DCMI::ICR.dump();
