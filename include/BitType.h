@@ -2,7 +2,7 @@
 
 #include <string_view>
 
-/** @brief Owns the display access type associated with a register field. */
+/** @brief Non-owning display access type associated with a register field. */
 struct BitType
 {
     /** @brief Construct the default type, `N/A`. */

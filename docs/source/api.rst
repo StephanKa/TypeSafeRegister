@@ -1,7 +1,7 @@
 API Reference
 =============
 
-The following reference is generated from the Doxygen comments in the public headers during the ``sphinx-docs`` build.
+The ``sphinx-docs`` target runs Doxygen over the public headers in ``include/`` and writes XML under ``<build-directory>/docs/doxygen/xml/``. Breathe renders that XML in this Sphinx page. Doxygen is configured with ``EXTRACT_ALL=YES`` so public declarations are included even when they do not have Doxygen comments.
 
 Register Types
 --------------

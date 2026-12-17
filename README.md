@@ -78,7 +78,9 @@ This is an experimental path, not yet a replacement for the Python/Jinja generat
 
 ## Build Documentation
 
-Install the Sphinx dependencies, configure the documentation target, and build it:
+The published documentation uses Doxygen XML plus Sphinx/Breathe: Doxygen extracts the API declarations from `include/`, Breathe inserts that reference into the hand-written pages under `docs/source/`, and Sphinx renders the HTML site.
+
+Install the documentation dependencies, configure the documentation target, and build it:
 
 ```bash
 python -m pip install -r docs/requirements.txt
@@ -86,7 +88,9 @@ cmake --preset clang-22-debug -DENABLE_SPHINX=ON -DFETCH_CMSIS_SVD_DATA=ON
 cmake --build build/debug/clang-22-debug --target sphinx-docs
 ```
 
-The generated site is at `build/debug/clang-22-debug/docs/html/index.html`. The GitHub Pages workflow rebuilds and deploys it after relevant changes are pushed to `master`.
+The generated site is at `build/debug/clang-22-debug/docs/html/index.html`; Doxygen XML is retained under `build/debug/clang-22-debug/docs/doxygen/xml/`. Configure with `-DENABLE_SPHINX=ON` to provide Doxygen and the Python Sphinx/Breathe/Mermaid packages. The GitHub Pages workflow rebuilds and deploys the site after relevant changes are pushed to `master`.
+
+`-DENABLE_DOXYGEN=ON` is a separate legacy option that adds the `doxygen-docs` target. It does not build or replace the Sphinx/Breathe site.
 
 ## Usage
 

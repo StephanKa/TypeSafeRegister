@@ -16,6 +16,7 @@
  * @tparam RegisterWidth Unsigned storage type of the owning register.
  * @tparam ModifiedWrite SVD modified-write policy.
  * @tparam Read SVD read-side-effect policy.
+ * @tparam Constraint SVD write constraint applied to field values.
  */
 template<typename T,
   size_t BitOffset,
@@ -38,12 +39,22 @@ struct BitField
     static constexpr auto bitWidth = BitWidth;
     /** @brief Register-width mask covering the field. */
     static constexpr auto mask = details::getMask<RegisterWidth>(BitOffset, BitWidth);
+    /** @brief SVD modified-write policy for the field. */
     static constexpr auto modifiedWriteValue = ModifiedWrite;
+    /** @brief SVD read-side-effect policy for the field. */
     static constexpr auto readAction = Read;
+    /** @brief SVD constraint applied to values written to the field. */
     static constexpr auto writeConstraint = Constraint;
+    /** @brief Generated field name. */
     static constexpr std::string_view name{ static_cast<std::string_view>(Name) };
+    /** @brief SVD access permission type. */
     constexpr static FieldType Type{};
 
+    /**
+     * @brief Check whether a raw field value satisfies its width and SVD constraint.
+     * @param value Unshifted field value to check.
+     * @return `true` when the value is representable and satisfies any range constraint.
+     */
     [[nodiscard]] static constexpr bool accepts(const RegisterWidth value)
     {
         const auto maximumValue = bitWidth == std::numeric_limits<RegisterWidth>::digits
@@ -56,27 +67,27 @@ struct BitField
                || (value >= Constraint.minimum && value <= Constraint.maximum);
     }
 
-    template<typename U>
-        requires details::NotSameType<T, U>
     /**
-     * @brief Combine two compatible single-bit field masks.
+     * @brief Combine two field masks.
      * @tparam U Type of the other field descriptor.
      * @param lhs Other field descriptor.
      * @return Combined register mask.
      */
+    template<typename U>
+        requires details::NotSameType<T, U>
     consteval auto operator|(U lhs) const
     {
         return mask | lhs.mask;
     }
 
-    template<typename U>
-        requires details::NotSameType<T, U>
     /**
      * @brief Intersect two compatible field masks.
      * @tparam U Type of the other field descriptor.
      * @param lhs Other field descriptor.
      * @return Intersected register mask.
      */
+    template<typename U>
+        requires details::NotSameType<T, U>
     consteval auto operator&(U lhs) const
     {
         return mask & lhs.mask;

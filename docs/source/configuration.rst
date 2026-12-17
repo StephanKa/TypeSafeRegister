@@ -11,7 +11,11 @@ Options
 
 ``ENABLE_TESTING`` is enabled by default and builds the Catch2 suite. ``ENABLE_STMICRO_EXAMPLE`` and ``ENABLE_NORDIC_EXAMPLE`` are also enabled by default. ``ENABLE_AMALGAMATION`` generates a consolidated public header and enables its header check.
 
-``ENABLE_DOXYGEN`` builds the legacy ``doxygen-docs`` target. ``ENABLE_SPHINX`` builds the primary documentation workflow: Doxygen XML followed by Sphinx and Breathe. ``ENABLE_OUTPUT`` enables register dump output.
+``ENABLE_DOXYGEN`` adds the separate legacy ``doxygen-docs`` target and is not required by the Sphinx workflow.
+
+``ENABLE_SPHINX`` enables the primary documentation workflow. The ``sphinx-docs`` target first generates Doxygen XML from ``include/``; Sphinx then uses Breathe to insert that API reference into the hand-written pages in ``docs/source/`` and writes HTML below ``<build-directory>/docs/html/``. This option requires Doxygen plus the Python packages in ``docs/requirements.txt``.
+
+``ENABLE_OUTPUT`` enables register dump output.
 
 ``CMSIS_SVD_DATA_DIR`` selects the CMSIS-SVD data checkout and ``FETCH_CMSIS_SVD_DATA`` allows CMake to retrieve the supported vendor data. ``CHIP_MANUFACTURER`` and ``CHIP_FAMILY`` select the generated device. ``TYPESAFE_REGISTER_ATOMIC_ALIASES_FILE`` optionally names a JSON file containing absolute SET, CLEAR, and TOGGLE alias addresses.
 

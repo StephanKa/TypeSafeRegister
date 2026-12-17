@@ -48,6 +48,12 @@ concept FieldModifyArgumentsValid = FieldModifyArgumentsValidImpl<RegisterType, 
 /** @brief Default critical-section policy: inline without synchronization. */
 struct NoopCriticalSectionPolicy
 {
+    /**
+     * @brief Execute an operation without adding synchronization.
+     * @tparam Operation Callable to invoke.
+     * @param operation Operation to execute.
+     * @return The operation's result, if it returns one.
+     */
     template<typename Operation>
     static decltype(auto) run(Operation &&operation) noexcept(noexcept(std::forward<Operation>(operation)()))
     {
@@ -59,13 +65,17 @@ struct NoopCriticalSectionPolicy
 /**
  * @brief Type-safe view of an SVD register.
  *
- * Host builds store a simulated register value initialized from @p ResetValue.
- * Builds with `TYPESAFE_REGISTER_MMIO` access the volatile hardware address.
+ * Simulation backends initialize register state from @p ResetValue. The MMIO
+ * backend accesses the volatile hardware address.
+ * @tparam Backend Backend implementing register reads, writes, and reset.
  * @tparam RegisterWidth Unsigned storage type of the register.
  * @tparam BaseAddress Memory-mapped address of the hardware register.
  * @tparam ResetValue SVD reset value used by host simulation.
  * @tparam RegisterType SVD access permission type.
  * @tparam Name Generated register name.
+ * @tparam RegisterModifiedWrite Register-level SVD modified-write policy.
+ * @tparam RegisterReadAction Register-level SVD read-side-effect policy.
+ * @tparam AtomicAliases Optional addresses for atomic set, clear, and toggle operations.
  * @tparam Fields Generated field descriptor types owned by this register.
  */
 template<typename Backend,
@@ -99,7 +109,10 @@ class BasicRegister
         return *this;
     }
 
-    /** @brief Perform exactly one register write without an implicit read. */
+    /**
+     * @brief Perform exactly one register write without an implicit read.
+     * @param registerValue Register value to write.
+     */
     void writeRaw(const RegisterWidth registerValue)
         requires details::WriteConcept<RegisterType>
     {
@@ -174,7 +187,10 @@ class BasicRegister
         assign(static_cast<RegisterWidth>(value() | bitMask));
     }
 
-    /** @brief Set selected bits using an atomic alias when available, otherwise read-modify-write. */
+    /**
+     * @brief Set selected bits using an atomic alias when available, otherwise read-modify-write.
+     * @param bitMask Bits to set.
+     */
     void setBits(const RegisterWidth bitMask)
         requires details::WriteConcept<RegisterType> && ((AtomicAliases.set != 0U) || (details::ReadWriteConcept<RegisterType> && rmwSafe))
     {
@@ -209,7 +225,10 @@ class BasicRegister
         assign(static_cast<RegisterWidth>(value() & bitMask));
     }
 
-    /** @brief Clear selected bits using an atomic alias when available, otherwise read-modify-write. */
+    /**
+     * @brief Clear selected bits using an atomic alias when available, otherwise read-modify-write.
+     * @param bitMask Bits to clear.
+     */
     void clearBits(const RegisterWidth bitMask)
         requires details::WriteConcept<RegisterType> && ((AtomicAliases.clear != 0U) || (details::ReadWriteConcept<RegisterType> && rmwSafe))
     {
@@ -244,7 +263,10 @@ class BasicRegister
         assign(static_cast<RegisterWidth>(value() ^ bitMask));
     }
 
-    /** @brief Toggle selected bits using an atomic alias when available, otherwise read-modify-write. */
+    /**
+     * @brief Toggle selected bits using an atomic alias when available, otherwise read-modify-write.
+     * @param bitMask Bits to toggle.
+     */
     void toggleBits(const RegisterWidth bitMask)
         requires details::WriteConcept<RegisterType> && ((AtomicAliases.toggle != 0U) || (details::ReadWriteConcept<RegisterType> && rmwSafe))
     {
@@ -255,7 +277,11 @@ class BasicRegister
         }
     }
 
-    /** @brief Set one field bit using a Cortex-M bit-band alias address. */
+    /**
+     * @brief Set one field bit using a Cortex-M bit-band alias address.
+     * @tparam Field Single-bit field descriptor type.
+     * @param field Field bit to set.
+     */
     template<typename Field>
         requires details::BitBandCapableBit<BaseAddress, Field::bitOffset> && details::WriteConcept<RegisterType> && details::WriteConcept<decltype(Field::Type)>
                  && (Field::bitWidth == 1U) && (std::is_same_v<std::remove_cvref_t<Field>, std::remove_cvref_t<Fields>> || ...)
@@ -269,7 +295,11 @@ class BasicRegister
         }
     }
 
-    /** @brief Clear one field bit using a Cortex-M bit-band alias address. */
+    /**
+     * @brief Clear one field bit using a Cortex-M bit-band alias address.
+     * @tparam Field Single-bit field descriptor type.
+     * @param field Field bit to clear.
+     */
     template<typename Field>
         requires details::BitBandCapableBit<BaseAddress, Field::bitOffset> && details::WriteConcept<RegisterType> && details::WriteConcept<decltype(Field::Type)>
                  && (Field::bitWidth == 1U) && (std::is_same_v<std::remove_cvref_t<Field>, std::remove_cvref_t<Fields>> || ...)
@@ -283,7 +313,12 @@ class BasicRegister
         }
     }
 
-    /** @brief Read one field bit through its Cortex-M bit-band alias address. */
+    /**
+     * @brief Read one field bit through its Cortex-M bit-band alias address.
+     * @tparam Field Single-bit field descriptor type.
+     * @param field Field bit to read.
+     * @return Zero if the bit is clear, or one if it is set.
+     */
     template<typename Field>
         requires details::BitBandCapableBit<BaseAddress, Field::bitOffset> && details::ReadConcept<RegisterType> && details::ReadConcept<decltype(Field::Type)>
                  && (Field::bitWidth == 1U) && (std::is_same_v<std::remove_cvref_t<Field>, std::remove_cvref_t<Fields>> || ...)
@@ -349,7 +384,13 @@ class BasicRegister
         assign(static_cast<RegisterWidth>((value() & ~Field::mask) | encodedValue));
     }
 
-    /** @brief Replace a field after checking its SVD write constraint. */
+    /**
+     * @brief Replace a field after checking its SVD write constraint.
+     * @tparam Field Field descriptor type.
+     * @param field Field to replace.
+     * @param fieldValue Unshifted replacement value.
+     * @return Empty success, or the violated SVD write constraint.
+     */
     template<typename Field>
         requires details::ReadWriteConcept<RegisterType> && rmwSafe && details::WriteConcept<decltype(Field::Type)>
     [[nodiscard]] std::expected<void, details::WriteError> tryReplace([[maybe_unused]] Field field, const RegisterWidth fieldValue)
@@ -391,7 +432,13 @@ class BasicRegister
         assign(static_cast<RegisterWidth>((value() & ~Field::mask) | Field::encode(fieldValue)));
     }
 
-    /** @brief Replace an enumerated field after validating the generated value set. */
+    /**
+     * @brief Replace an enumerated field after validating the generated value set.
+     * @tparam Field Enumerated field descriptor type.
+     * @param field Field to replace.
+     * @param fieldValue Generated enum value.
+     * @return Empty success, or `ValueNotEnumerated`.
+     */
     template<typename Field>
         requires details::ReadWriteConcept<RegisterType> && rmwSafe && details::WriteConcept<decltype(Field::Type)> && requires { typename Field::EnumType; }
     [[nodiscard]] std::expected<void, details::WriteError> trySet([[maybe_unused]] Field field, const typename Field::EnumType fieldValue)
@@ -404,7 +451,12 @@ class BasicRegister
         return {};
     }
 
-    /** @brief Read and decode an enumerated field. */
+    /**
+     * @brief Read and decode an enumerated field.
+     * @tparam Field Enumerated field descriptor type.
+     * @param field Field to read.
+     * @return The decoded enum, or the unshifted raw value when it is not recognized.
+     */
     template<typename Field>
         requires details::ReadConcept<RegisterType> && readSafe && requires { typename Field::EnumType; }
     [[nodiscard]] std::expected<typename Field::EnumType, RegisterWidth> readEnum([[maybe_unused]] Field field) const
@@ -470,7 +522,12 @@ class BasicRegister
         }
     }
 
-    /** @brief Issue a field write whose SVD policy is `modify`. */
+    /**
+     * @brief Issue a field write whose SVD policy is `modify`.
+     * @tparam Field Field descriptor type with the `modify` policy.
+     * @param field Field to update.
+     * @param fieldValue Unshifted field value.
+     */
     template<typename Field>
         requires details::WriteConcept<RegisterType> && details::WriteConcept<decltype(Field::Type)> && (Field::modifiedWriteValue == details::ModifiedWriteValue::Modify)
     void writeModified([[maybe_unused]] Field field, const RegisterWidth fieldValue)
@@ -484,7 +541,12 @@ class BasicRegister
         }
     }
 
-    /** @brief Read a field once and apply all SVD read side effects in simulation. */
+    /**
+     * @brief Read a field once and apply all SVD read side effects in simulation.
+     * @tparam Field Field descriptor type.
+     * @param field Field to read.
+     * @return Unshifted field value read from the register.
+     */
     template<typename Field>
         requires details::ReadConcept<RegisterType> && details::ReadConcept<decltype(Field::Type)>
     [[nodiscard]] RegisterWidth readWithAction([[maybe_unused]] Field field) const
@@ -509,7 +571,11 @@ class BasicRegister
         return readWithAction(field);
     }
 
-    /** @brief Apply a caller-provided read-modify-write transformation. */
+    /**
+     * @brief Apply a caller-provided read-modify-write transformation.
+     * @tparam Operation Callable accepting the current register value or a reference to it.
+     * @param operation Transformation applied to the current register value.
+     */
     template<typename Operation>
         requires details::ReadWriteConcept<RegisterType> && rmwSafe
     void modify(Operation &&operation)
@@ -529,7 +595,15 @@ class BasicRegister
         }
     }
 
-    /** @brief Coalesce multiple field assignments into one read and one write. */
+    /**
+     * @brief Coalesce multiple field assignments into one read and one write.
+     * @tparam Field First field descriptor type.
+     * @tparam FieldValue Type of the first unshifted field value.
+     * @tparam Arguments Remaining field/value pairs.
+     * @param field First field to update.
+     * @param fieldValue Value assigned to the first field.
+     * @param arguments Additional field/value pairs.
+     */
     template<typename Field, typename FieldValue, typename... Arguments>
         requires details::ReadWriteConcept<RegisterType> && rmwSafe
                  && details::FieldModifyArgumentsValid<RegisterType, std::tuple<std::remove_cvref_t<Fields>...>, Field, FieldValue, Arguments...>
@@ -543,7 +617,10 @@ class BasicRegister
         assign(updatedValue);
     }
 
-    /** @brief Write a register once in simulation and issue one write to MMIO. */
+    /**
+     * @brief Write a register once in simulation and issue one write to MMIO.
+     * @param registerValue Register value to write.
+     */
     void writeOnce(const RegisterWidth registerValue)
         requires std::is_same_v<std::remove_cvref_t<RegisterType>, WRITEONLY> || std::is_same_v<std::remove_cvref_t<RegisterType>, WRITEONCE>
                  || std::is_same_v<std::remove_cvref_t<RegisterType>, READWRITEONCE>
@@ -551,7 +628,15 @@ class BasicRegister
         assign(registerValue);
     }
 
-    /** @brief Build a write-only register value from reset defaults and field values. */
+    /**
+     * @brief Build a write-only register value from reset defaults and field values.
+     * @tparam Field First field descriptor type.
+     * @tparam FieldValue Type of the first unshifted field value.
+     * @tparam Arguments Remaining field/value pairs.
+     * @param field First field to update.
+     * @param fieldValue Value assigned to the first field.
+     * @param arguments Additional field/value pairs.
+     */
     template<typename Field, typename FieldValue, typename... Arguments>
         requires std::is_same_v<std::remove_cvref_t<RegisterType>, WRITEONLY>
                  && details::FieldModifyArgumentsValid<RegisterType, std::tuple<std::remove_cvref_t<Fields>...>, Field, FieldValue, Arguments...>
@@ -565,7 +650,7 @@ class BasicRegister
         assign(registerValue);
     }
 
-    /** @brief C++-style alias for writeOnce(). */
+    /** @brief C++-style alias for writeOnce(). @param registerValue Register value to write. */
     void write_once(const RegisterWidth registerValue)
         requires std::is_same_v<std::remove_cvref_t<RegisterType>, WRITEONLY> || std::is_same_v<std::remove_cvref_t<RegisterType>, WRITEONCE>
                  || std::is_same_v<std::remove_cvref_t<RegisterType>, READWRITEONCE>
@@ -573,7 +658,15 @@ class BasicRegister
         writeOnce(registerValue);
     }
 
-    /** @brief C++-style field/value alias for writeOnce(). */
+    /**
+     * @brief C++-style field/value alias for writeOnce().
+     * @tparam Field First field descriptor type.
+     * @tparam FieldValue Type of the first unshifted field value.
+     * @tparam Arguments Remaining field/value pairs.
+     * @param field First field to update.
+     * @param fieldValue Value assigned to the first field.
+     * @param arguments Additional field/value pairs.
+     */
     template<typename Field, typename FieldValue, typename... Arguments>
         requires std::is_same_v<std::remove_cvref_t<RegisterType>, WRITEONLY>
                  && details::FieldModifyArgumentsValid<RegisterType, std::tuple<std::remove_cvref_t<Fields>...>, Field, FieldValue, Arguments...>
@@ -582,7 +675,13 @@ class BasicRegister
         writeOnce(field, fieldValue, std::forward<Arguments>(arguments)...);
     }
 
-    /** @brief Run an operation as one logical register transaction. */
+    /**
+     * @brief Run an operation as one logical register transaction.
+     * @tparam Policy Critical-section policy wrapping the operation.
+     * @tparam Operation Callable accepting this register or no arguments.
+     * @param operation Operation to execute.
+     * @return The operation's result, if it returns one.
+     */
     template<typename Policy = details::NoopCriticalSectionPolicy, typename Operation>
     decltype(auto) criticalSection(Operation &&operation)
     {
@@ -596,7 +695,13 @@ class BasicRegister
         }
     }
 
-    /** @brief C++-style alias for criticalSection(). */
+    /**
+     * @brief C++-style alias for criticalSection().
+     * @tparam Policy Critical-section policy wrapping the operation.
+     * @tparam Operation Callable accepting this register or no arguments.
+     * @param operation Operation to execute.
+     * @return The operation's result, if it returns one.
+     */
     template<typename Policy = details::NoopCriticalSectionPolicy, typename Operation>
     decltype(auto) critical_section(Operation &&operation)
     {
@@ -609,14 +714,20 @@ class BasicRegister
         Backend::template reset<RegisterWidth>(BaseAddress, ResetValue);
     }
 
-    /** @brief Inspect host simulation state without applying hardware side effects. */
+    /**
+     * @brief Inspect host simulation state without applying hardware side effects.
+     * @return Current simulated register value.
+     */
     [[nodiscard]] RegisterWidth peek() const
         requires Backend::simulated
     {
         return value();
     }
 
-    /** @brief Configure simulation behavior for SVD `readAction=modify`. */
+    /**
+     * @brief Configure simulation behavior for SVD `readAction=modify`.
+     * @param hook Function that computes the value after a simulated read action.
+     */
     void setReadModifyHook(RegisterWidth (*hook)(RegisterWidth, RegisterWidth))
         requires Backend::simulated && requires { Backend::template setReadModifyHook<RegisterWidth>(BaseAddress, hook); }
     {
@@ -751,6 +862,15 @@ class BasicRegister
     static constexpr std::string_view name{ static_cast<std::string_view>(Name) };
 };
 
+/**
+ * @brief Register alias using the configured default backend and no register-level side effects.
+ * @tparam RegisterWidth Unsigned storage type of the register.
+ * @tparam BaseAddress Memory-mapped address of the register.
+ * @tparam ResetValue SVD reset value used by host simulation.
+ * @tparam RegisterType SVD access permission type.
+ * @tparam Name Generated register name.
+ * @tparam Fields Generated field descriptor types owned by this register.
+ */
 template<typename RegisterWidth, std::uintptr_t BaseAddress, RegisterWidth ResetValue, typename RegisterType, details::FixedString Name, typename... Fields>
 using Register = BasicRegister<details::DefaultRegisterBackend,
   RegisterWidth,
@@ -763,6 +883,18 @@ using Register = BasicRegister<details::DefaultRegisterBackend,
   details::AtomicAliasInfo{},
   Fields...>;
 
+/**
+ * @brief Register alias retaining register-level SVD side-effect policies.
+ * @tparam RegisterWidth Unsigned storage type of the register.
+ * @tparam BaseAddress Memory-mapped address of the register.
+ * @tparam ResetValue SVD reset value used by host simulation.
+ * @tparam RegisterType SVD access permission type.
+ * @tparam Name Generated register name.
+ * @tparam RegisterModifiedWrite Register-level SVD modified-write policy.
+ * @tparam RegisterReadAction Register-level SVD read-side-effect policy.
+ * @tparam AtomicAliases Optional addresses for atomic set, clear, and toggle operations.
+ * @tparam Fields Generated field descriptor types owned by this register.
+ */
 template<typename RegisterWidth,
   std::uintptr_t BaseAddress,
   RegisterWidth ResetValue,

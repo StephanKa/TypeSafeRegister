@@ -9,24 +9,29 @@
 #include <type_traits>
 #include <typeindex>
 
+/** @brief Access marker for SVD registers or fields that permit reads only. */
 struct READONLY
 {
 };
 
+/** @brief Access marker for SVD registers or fields that permit writes only. */
 struct WRITEONLY
 {
 };
 
+/** @brief Access marker for SVD registers or fields that permit one write. */
 struct WRITEONCE
 {
 };
 
+/** @brief Access marker for registers or fields that permit reads and writes. */
 struct READWRITE
   : READONLY
   , WRITEONLY
 {
 };
 
+/** @brief Access marker for registers or fields that permit reads and one write. */
 struct READWRITEONCE
     : READONLY
     , WRITEONCE
@@ -48,6 +53,14 @@ concept ReadWriteConcept = ReadConcept<T> && WriteConcept<T>;
 template<typename T, typename U>
 concept NotSameType = !std::is_same_v<std::remove_cvref_t<T>, U> && std::is_class_v<std::remove_cvref_t<T>> && std::is_class_v<U>;
 
+/**
+ * @brief Create a mask covering a bit range in an unsigned register type.
+ * @tparam Type Unsigned register storage type.
+ * @param bitOffset Least-significant bit of the range.
+ * @param bitWidth Number of bits in the range.
+ * @return Mask with the selected bits set.
+ * @throws std::out_of_range When the range exceeds the type's width.
+ */
 template<typename Type>
 [[nodiscard]] constexpr Type getMask(const std::size_t bitOffset, const std::size_t bitWidth)
 {
@@ -65,21 +78,39 @@ template<typename Type>
     return static_cast<Type>(unshiftedMask << bitOffset);
 }
 
+/**
+ * @brief Compile-time fixed string used as a non-type template argument.
+ * @tparam N Number of characters, excluding the stored trailing null.
+ */
 template<unsigned N>
 struct FixedString
 {
+    /** @brief Character storage, including a trailing null character. */
     std::array<char, N + 1> buf{};
+
+    /**
+     * @brief Copy N characters from a string literal.
+     * @param input Null-terminated source string with at least N characters.
+     */
     consteval FixedString(char const *input)
     {
         std::copy_n(input, N, buf.data());
     }
 
+    /**
+     * @brief Convert the stored characters to a non-owning string view.
+     * @return View of the N stored characters.
+     */
     [[nodiscard]] explicit constexpr operator std::string_view() const
     {
         return { buf.data(), N };
     }
 };
 
+/**
+ * @brief Deduce FixedString length from a string literal.
+ * @tparam N Size of the source character array, including its null terminator.
+ */
 template<unsigned N>
 FixedString(const char (&)[N]) -> FixedString<N - 1>;
 

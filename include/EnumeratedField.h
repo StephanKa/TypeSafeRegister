@@ -16,6 +16,8 @@
  * @tparam RegisterWidth Unsigned storage type of the owning register.
  * @tparam ModifiedWrite SVD modified-write policy.
  * @tparam Read SVD read-side-effect policy.
+ * @tparam Constraint SVD write constraint applied to field values.
+ * @tparam Values Type-level set of allowed enum values.
  */
 template<typename Enum,
   size_t BitOffset,
@@ -33,16 +35,30 @@ struct EnumeratedField
     static_assert(BitOffset <= std::numeric_limits<RegisterWidth>::digits && BitWidth <= std::numeric_limits<RegisterWidth>::digits - BitOffset,
       "Bit field exceeds register width");
 
+    /** @brief Least-significant bit of the field. */
     static constexpr auto bitOffset = BitOffset;
+    /** @brief Width of the field in bits. */
     static constexpr auto bitWidth = BitWidth;
+    /** @brief Register-width mask covering the field. */
     static constexpr auto mask = details::getMask<RegisterWidth>(BitOffset, BitWidth);
+    /** @brief SVD modified-write policy for the field. */
     static constexpr auto modifiedWriteValue = ModifiedWrite;
+    /** @brief SVD read-side-effect policy for the field. */
     static constexpr auto readAction = Read;
+    /** @brief SVD constraint applied to values written to the field. */
     static constexpr auto writeConstraint = Constraint;
+    /** @brief Generated field name. */
     static constexpr std::string_view name{ static_cast<std::string_view>(Name) };
+    /** @brief SVD access permission type. */
     constexpr static FieldType Type{};
+    /** @brief Enum type used to represent field values. */
     using EnumType = Enum;
 
+    /**
+     * @brief Check whether an enum value satisfies the field's width, constraint, and value set.
+     * @param value Enum value to check.
+     * @return `true` when the value is accepted by this field.
+     */
     [[nodiscard]] static constexpr bool accepts(const Enum value)
     {
       const auto rawValue = static_cast<RegisterWidth>(std::to_underlying(value));
@@ -64,7 +80,11 @@ struct EnumeratedField
         return static_cast<RegisterWidth>((std::to_underlying(value) << bitOffset) & mask);
     }
 
-    /** @brief Decode a raw field value, rejecting undocumented enum values. */
+    /**
+     * @brief Decode an unshifted raw field value.
+     * @param value Raw field value to decode.
+     * @return The matching enum value, or the original raw value if it is not in the allowed set.
+     */
     [[nodiscard]] static constexpr std::expected<Enum, RegisterWidth> decode(const RegisterWidth value)
     {
       const auto decoded = static_cast<Enum>(value);

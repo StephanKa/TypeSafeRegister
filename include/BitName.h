@@ -1,7 +1,7 @@
 #pragma once
 #include <string_view>
 
-/** @brief Owns the display name associated with a register field. */
+/** @brief Non-owning display name associated with a register field. */
 struct BitName
 {
     /** @brief Construct the default name, `Reserved`. */
@@ -9,8 +9,8 @@ struct BitName
     {}
 
     /**
-     * @brief Construct a field name from a null-terminated character string.
-     * @param data Field name supplied by the SVD.
+     * @brief Construct a field name from a string view.
+     * @param data Non-owning field-name text.
      */
     constexpr explicit BitName(std::string_view data) : name{ data }
     {}

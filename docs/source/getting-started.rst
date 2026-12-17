@@ -55,6 +55,8 @@ The Conan package reference is ``typesafe-register/1.0.0`` and exports the same 
 Build This Documentation
 ------------------------
 
+The documentation build uses Doxygen to generate XML from the public headers, then uses Sphinx and Breathe to render the hand-written pages and API reference as HTML.
+
 Install the documentation packages into the Python environment CMake will find:
 
 .. code-block:: powershell
@@ -68,4 +70,6 @@ Configure with Sphinx enabled and then build the documentation target:
    cmake --preset win32-gcc-x64-mingw-debug -DENABLE_SPHINX=ON
    cmake --build build/debug/win32-gcc-x64-mingw-debug --target sphinx-docs
 
-The HTML site is written to ``build/debug/win32-gcc-x64-mingw-debug/docs/html/index.html``. Enabling Sphinx requires both ``sphinx-build`` and Doxygen; it is opt-in so ordinary builds do not need either tool.
+The HTML site is written to ``build/debug/win32-gcc-x64-mingw-debug/docs/html/index.html``. Doxygen XML is retained under ``build/debug/win32-gcc-x64-mingw-debug/docs/doxygen/xml/``.
+
+Enabling Sphinx requires Doxygen and the Python packages in ``docs/requirements.txt``; it is opt-in so ordinary builds do not need them. ``-DENABLE_DOXYGEN=ON`` enables the separate legacy ``doxygen-docs`` target instead and does not build the Sphinx/Breathe site.

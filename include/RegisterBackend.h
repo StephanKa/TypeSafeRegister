@@ -13,18 +13,30 @@
 namespace details {
 
 template<std::uintptr_t Address>
+/** @brief Whether an address lies in a Cortex-M bit-band region. */
 concept BitBandCapableAddress = (Address >= 0x20000000U && Address < 0x20100000U) || (Address >= 0x40000000U && Address < 0x40100000U);
 
 template<std::uintptr_t Address, std::size_t Bit>
+/** @brief Whether a bit lies within a Cortex-M bit-band-capable address range. */
 concept BitBandCapableBit = BitBandCapableAddress<Address> && (Bit < 32) && BitBandCapableAddress<Address + Bit / 8>;
 
+/** @brief Atomic operation applied through a bit alias. */
 enum class AtomicAliasOperation : std::uint8_t
 {
+    /** @brief Set the selected bit. */
     Set,
+    /** @brief Clear the selected bit. */
     Clear,
+    /** @brief Toggle the selected bit. */
     Toggle,
 };
 
+/**
+ * @brief Compute the Cortex-M bit-band alias address for a register bit.
+ * @tparam Address Register address.
+ * @tparam Bit Zero-based bit index.
+ * @return Address of the bit's alias word.
+ */
 template<std::uintptr_t Address, std::size_t Bit>
     requires BitBandCapableBit<Address, Bit>
 [[nodiscard]] consteval std::uintptr_t bitBandAliasAddress()
@@ -35,45 +47,80 @@ template<std::uintptr_t Address, std::size_t Bit>
     return aliasBase + (bitAddress - regionBase) * 32 + (Bit % 8) * 4;
 }
 
+/** @brief Kind of operation recorded by the simulation backend. */
 enum class SimulatedAccessKind : std::uint8_t
 {
+    /** @brief Read operation. */
     Read,
+    /** @brief Write operation. */
     Write,
 };
 
+/** @brief One recorded read or write performed by the simulation backend. */
 struct SimulatedAccess
 {
+    /** @brief Whether this record represents a read or a write. */
     SimulatedAccessKind kind;
+    /** @brief Register or alias address accessed. */
     std::uintptr_t address;
+    /** @brief Value observed or written. */
     std::uint64_t value;
+    /** @brief Access width in bits. */
     std::uint8_t width;
+    /** @brief Zero-based order of this access in the current log. */
     std::size_t order;
 };
 
 /** @brief Volatile memory-mapped register backend. */
 struct MmioBackend
 {
+    /** @brief Indicates that this backend performs real memory-mapped I/O. */
     static constexpr bool simulated = false;
 
+    /** @brief Hook signature retained for backend-interface compatibility. */
     template<typename RegisterWidth>
     using ReadModifyHook = RegisterWidth (*)(RegisterWidth, RegisterWidth);
 
+    /**
+     * @brief Read a register through a volatile memory-mapped access.
+     * @tparam RegisterWidth Unsigned register storage type.
+     * @param address Memory-mapped register address.
+     * @param resetValue Unused by the MMIO backend.
+     * @return The value read from the hardware address.
+     */
     template<typename RegisterWidth>
     [[nodiscard]] static RegisterWidth read(const std::uintptr_t address, [[maybe_unused]] const RegisterWidth resetValue)
     {
         return *reinterpret_cast<volatile const RegisterWidth *>(address);
     }
 
+    /**
+     * @brief Write a register through a volatile memory-mapped access.
+     * @tparam RegisterWidth Unsigned register storage type.
+     * @param address Memory-mapped register address.
+     * @param value Value to write.
+     * @param resetValue Unused by the MMIO backend.
+     */
     template<typename RegisterWidth>
     static void write(const std::uintptr_t address, const RegisterWidth value, [[maybe_unused]] const RegisterWidth resetValue)
     {
         *reinterpret_cast<volatile RegisterWidth *>(address) = value;
     }
 
+    /**
+     * @brief Do nothing; resetting hardware is not performed by the MMIO backend.
+     * @param address Hardware register address, unused by this backend.
+     * @param resetValue Reset value, unused by this backend.
+     */
     template<typename RegisterWidth>
     static void reset([[maybe_unused]] const std::uintptr_t address, [[maybe_unused]] const RegisterWidth resetValue)
     {}
 
+    /**
+     * @brief Ignore a simulation-only read-modify hook.
+     * @param address Hardware register address, unused by this backend.
+     * @param hook Hook function, unused by this backend.
+     */
     template<typename RegisterWidth>
     static void setReadModifyHook([[maybe_unused]] const std::uintptr_t address, [[maybe_unused]] const ReadModifyHook<RegisterWidth> hook)
     {}
@@ -82,13 +129,24 @@ struct MmioBackend
 /** @brief Address-keyed host backend shared by register aliases and runtime array views. */
 struct SimulationBackend
 {
+    /** @brief Indicates that this backend simulates register state on the host. */
     static constexpr bool simulated = true;
+    /** @brief Maximum number of accesses retained in the log. */
     static constexpr std::size_t accessLogCapacity = 1024;
+    /** @brief Maximum number of values accepted by a configured read sequence. */
     static constexpr std::size_t readSequenceCapacity = 64;
 
+    /** @brief Hook signature for transforming simulated writes. */
     template<typename RegisterWidth>
     using WriteHook = RegisterWidth (*)(RegisterWidth, RegisterWidth);
 
+    /**
+     * @brief Read a simulated register, initializing it from its reset value if needed.
+     * @tparam RegisterWidth Unsigned register storage type.
+     * @param address Register address.
+     * @param resetValue Initial value for an uninitialized register.
+     * @return The simulated register value.
+     */
     template<typename RegisterWidth>
     [[nodiscard]] static RegisterWidth read(const std::uintptr_t address, const RegisterWidth resetValue)
     {
@@ -102,6 +160,13 @@ struct SimulationBackend
         return value;
     }
 
+    /**
+     * @brief Write a simulated register, applying any configured write hook.
+     * @tparam RegisterWidth Unsigned register storage type.
+     * @param address Register address.
+     * @param value Value to write.
+     * @param resetValue Initial value for an uninitialized register.
+     */
     template<typename RegisterWidth>
     static void write(const std::uintptr_t address, const RegisterWidth value, const RegisterWidth resetValue)
     {
@@ -111,6 +176,13 @@ struct SimulationBackend
         currentValue = hook == writeHooks<RegisterWidth>().end() ? value : hook->second(currentValue, value);
     }
 
+    /**
+     * @brief Record a write and modify the simulated register only on its first write.
+     * @tparam RegisterWidth Unsigned register storage type.
+     * @param address Register address.
+     * @param value Value to write.
+     * @param resetValue Initial value for an uninitialized register.
+     */
     template<typename RegisterWidth>
     static void writeOnce(const std::uintptr_t address, const RegisterWidth value, const RegisterWidth resetValue)
     {
@@ -121,6 +193,12 @@ struct SimulationBackend
         }
     }
 
+    /**
+     * @brief Restore one simulated register and clear its write-once state.
+     * @tparam RegisterWidth Unsigned register storage type.
+     * @param address Register address.
+     * @param resetValue Value to restore.
+     */
     template<typename RegisterWidth>
     static void reset(const std::uintptr_t address, const RegisterWidth resetValue)
     {
@@ -128,6 +206,7 @@ struct SimulationBackend
         writtenOnce<RegisterWidth>().erase(address);
     }
 
+    /** @brief Clear all simulated register values, hooks, sequences, and access records. */
     static void resetAll()
     {
         storage<std::uint8_t>().clear();
@@ -154,22 +233,38 @@ struct SimulationBackend
         accessLogOverflowed() = false;
     }
 
+    /**
+     * @brief Return a read-only view of the recorded accesses.
+     * @return Access records in operation order, up to the log capacity.
+     */
     [[nodiscard]] static std::span<const SimulatedAccess> accesses()
     {
         return { accessLog().data(), accessCount() };
     }
 
+    /** @brief Clear recorded accesses and reset the log-overflow flag. */
     static void clearAccessLog()
     {
         accessCount() = 0;
         accessLogOverflowed() = false;
     }
 
+    /**
+     * @brief Check whether an access was omitted because the log reached capacity.
+     * @return `true` if the access log overflowed since it was last cleared.
+     */
     [[nodiscard]] static bool hasAccessLogOverflowed()
     {
         return accessLogOverflowed();
     }
 
+    /**
+     * @brief Configure consecutive values returned by simulated reads.
+     * @tparam RegisterWidth Unsigned register storage type.
+     * @tparam Count Number of values, limited to readSequenceCapacity.
+     * @param address Register address.
+     * @param values Values returned in order; the final value repeats after the sequence ends.
+     */
     template<typename RegisterWidth, std::size_t Count>
         requires(Count > 0 && Count <= readSequenceCapacity)
     static void setReadSequence(const std::uintptr_t address, const std::array<RegisterWidth, Count> &values)
@@ -180,12 +275,23 @@ struct SimulationBackend
         std::copy(values.begin(), values.end(), sequence.values.begin());
     }
 
+    /**
+     * @brief Remove a configured read sequence.
+     * @tparam RegisterWidth Unsigned register storage type.
+     * @param address Register address.
+     */
     template<typename RegisterWidth>
     static void clearReadSequence(const std::uintptr_t address)
     {
         readSequences<RegisterWidth>().erase(address);
     }
 
+    /**
+     * @brief Configure a function applied to simulated writes at an address.
+     * @tparam RegisterWidth Unsigned register storage type.
+     * @param address Register address.
+     * @param hook Hook receiving the current and requested values, or null to remove it.
+     */
     template<typename RegisterWidth>
     static void setWriteHook(const std::uintptr_t address, const WriteHook<RegisterWidth> hook)
     {
@@ -196,12 +302,26 @@ struct SimulationBackend
         }
     }
 
+    /**
+     * @brief Remove a configured write hook.
+     * @tparam RegisterWidth Unsigned register storage type.
+     * @param address Register address.
+     */
     template<typename RegisterWidth>
     static void clearWriteHook(const std::uintptr_t address)
     {
         writeHooks<RegisterWidth>().erase(address);
     }
 
+    /**
+     * @brief Read one simulated bit through its alias address and record the access.
+     * @tparam RegisterWidth Unsigned register storage type.
+     * @param registerAddress Address of the underlying register.
+     * @param bitMask Mask of the selected bit.
+     * @param resetValue Initial value for an uninitialized register.
+     * @param aliasAddress Address used for the simulated alias access.
+     * @return Zero if the bit is clear, or one if it is set.
+     */
     template<typename RegisterWidth>
     [[nodiscard]] static std::uint32_t
       readBitBand(const std::uintptr_t registerAddress, const RegisterWidth bitMask, const RegisterWidth resetValue, const std::uintptr_t aliasAddress)
@@ -212,6 +332,15 @@ struct SimulationBackend
         return bitValue;
     }
 
+    /**
+     * @brief Set or clear one simulated bit through its alias address.
+     * @tparam RegisterWidth Unsigned register storage type.
+     * @param registerAddress Address of the underlying register.
+     * @param bitMask Mask of the selected bit.
+     * @param set Whether to set the bit; false clears it.
+     * @param resetValue Initial value for an uninitialized register.
+     * @param aliasAddress Address used for the simulated alias access.
+     */
     template<typename RegisterWidth>
     static void writeBitBand(const std::uintptr_t registerAddress, const RegisterWidth bitMask, const bool set, const RegisterWidth resetValue, const std::uintptr_t aliasAddress)
     {
@@ -220,6 +349,15 @@ struct SimulationBackend
         value = set ? static_cast<RegisterWidth>(value | bitMask) : static_cast<RegisterWidth>(value & ~bitMask);
     }
 
+    /**
+     * @brief Apply an atomic set, clear, or toggle to a simulated register.
+     * @tparam RegisterWidth Unsigned register storage type.
+     * @param registerAddress Address of the underlying register.
+     * @param aliasAddress Address used for the simulated alias access.
+     * @param bitMask Mask of the bits to change.
+     * @param resetValue Initial value for an uninitialized register.
+     * @param operation Atomic operation to apply.
+     */
     template<typename RegisterWidth>
     static void writeAtomicAlias(const std::uintptr_t registerAddress,
       const std::uintptr_t aliasAddress,
@@ -238,15 +376,30 @@ struct SimulationBackend
         }
     }
 
+    /** @brief Hook signature for simulated read-action transformations. */
     template<typename RegisterWidth>
     using ReadModifyHook = RegisterWidth (*)(RegisterWidth, RegisterWidth);
 
+    /**
+     * @brief Configure a hook for simulated SVD read-action modifications.
+     * @tparam RegisterWidth Unsigned register storage type.
+     * @param address Register address.
+     * @param hook Hook receiving the current value and affected mask.
+     */
     template<typename RegisterWidth>
     static void setReadModifyHook(const std::uintptr_t address, const ReadModifyHook<RegisterWidth> hook)
     {
         readModifyHooks<RegisterWidth>()[address] = hook;
     }
 
+    /**
+     * @brief Apply the configured read-modify hook, if present.
+     * @tparam RegisterWidth Unsigned register storage type.
+     * @param address Register address.
+     * @param value Current register value.
+     * @param affectedMask Bits affected by the read action.
+     * @return The transformed value, or @p value when no hook is configured.
+     */
     template<typename RegisterWidth>
     [[nodiscard]] static RegisterWidth applyReadModify(const std::uintptr_t address, const RegisterWidth value, const RegisterWidth affectedMask)
     {
@@ -334,12 +487,15 @@ struct SimulationBackend
 };
 
 #ifdef TYPESAFE_REGISTER_MMIO
+/** @brief Backend selected for Register and RegisterArray in MMIO builds. */
 using DefaultRegisterBackend = MmioBackend;
 #else
+/** @brief Backend selected for Register and RegisterArray in host builds. */
 using DefaultRegisterBackend = SimulationBackend;
 #endif
 
 template<typename Backend, typename RegisterWidth>
+/** @brief Backend interface required by register and register-array templates. */
 concept RegisterBackend = requires(std::uintptr_t address, RegisterWidth value) {
     { Backend::simulated } -> std::convertible_to<bool>;
     { Backend::template read<RegisterWidth>(address, value) } -> std::same_as<RegisterWidth>;
