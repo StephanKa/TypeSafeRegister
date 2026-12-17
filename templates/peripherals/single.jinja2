@@ -17,6 +17,21 @@ namespace {{ peripheral.identifier }}
     /** @brief Base address declared for this peripheral by the SVD. */
     inline constexpr std::uintptr_t base_address = 0x{{ "%x" | format(peripheral.base_address) }}U;
 
+{% macro emit_cluster(cluster) %}
+            struct {{ cluster.identifier }}
+            {
+{% for register in cluster.registers %}
+                using {{ register.cluster_member_identifier }} = typename Peripheral<BaseAddress>::{{ register.identifier }};
+{% endfor %}
+{% for array in cluster.arrays %}
+                using {{ array.cluster_member_identifier }} = typename Peripheral<BaseAddress>::{{ array.identifier }};
+{% endfor %}
+{% for nested_cluster in cluster.children %}
+{{ emit_cluster(nested_cluster) }}
+{% endfor %}
+            };
+{% endmacro %}
+
 {% for register in peripheral.registers %}
     namespace {{ register.identifier }}_Fields
     {
@@ -115,6 +130,142 @@ namespace {{ peripheral.identifier }}
 {% endif %}
 {% endfor %}
 
+    /**
+     * @brief Peripheral register types parameterized by their instance base address.
+     * @tparam BaseAddress Address of this peripheral instance.
+     */
+    template<std::uintptr_t BaseAddress>
+    struct Peripheral
+    {
+        static constexpr std::uintptr_t base_address = BaseAddress;
+
+{% for register in peripheral.registers %}
+        using {{ register.identifier }} = PolicyRegister<{{ register.width_type }}, BaseAddress + 0x{{ "%x" | format(register.offset) }}U, 0x{{ "%x" | format(register.reset_value) }}U, {{ register.access }}, "{{ register.identifier }}", {{ register.modified_write_value }}, {{ register.read_action }}, details::AtomicAliasInfo{
+{% for operation in ["set", "clear", "toggle"] %}
+{% if register.atomic_aliases[operation] %}
+            BaseAddress + (0x{{ "%x" | format(register.atomic_aliases[operation]) }}U - base_address){{ "," if not loop.last else "" }}
+{% else %}
+            0U{{ "," if not loop.last else "" }}
+{% endif %}
+{% endfor %}
+        }
+{% for field in register.fields %}
+            , decltype({{ register.identifier }}_Fields::{{ field.identifier }})
+{% endfor %}>;
+{% endfor %}
+{% for array in peripheral.arrays %}
+        using {{ array.identifier }} = RegisterArray<{{ array.width_type }}, BaseAddress + 0x{{ "%x" | format(array.offset) }}U, 0x{{ "%x" | format(array.reset_value) }}U, {{ array.access }}, "{{ array.identifier }}", {{ array.count }}, 0x{{ "%x" | format(array.increment) }}U
+{% for field in array.fields %}
+            , decltype({{ array.identifier }}_Fields::{{ field.identifier }})
+{% endfor %}>;
+{% endfor %}
+
+        using Registers = details::TypeList<
+{% for register in peripheral.registers %}
+            {{ register.identifier }}{{ "," if not loop.last else "" }}
+{% endfor %}>;
+
+        static constexpr std::array<details::RegisterInfo, {{ peripheral.registers | length }}> register_info{
+{% for register in peripheral.registers %}
+            details::RegisterInfo{ "{{ register.name }}", {{ register.description | cpp_string }}, BaseAddress + 0x{{ "%x" | format(register.offset) }}U, 0x{{ "%x" | format(register.reset_value) }}U, {{ register.width }}, {{ register.metadata_access }}, {{ register.modified_write_value }}, {{ register.read_action }}, "{{ register.cluster_path }}", "{{ register.alternate_register }}", "{{ register.alternate_group }}", {{ register.fields | length }}, details::AtomicAliasInfo{
+{% for operation in ["set", "clear", "toggle"] %}
+{% if register.atomic_aliases[operation] %}
+                BaseAddress + (0x{{ "%x" | format(register.atomic_aliases[operation]) }}U - base_address){{ "," if not loop.last else "" }}
+{% else %}
+                0U{{ "," if not loop.last else "" }}
+{% endif %}
+{% endfor %}
+            }, "{{ register.protection }}", 0x{{ "%x" | format(register.reset_mask) }}U },
+{% endfor %}
+        };
+
+        static constexpr std::array<details::RegisterArrayInfo, {{ peripheral.arrays | length }}> register_array_info{
+{% for array in peripheral.arrays %}
+            details::RegisterArrayInfo{ "{{ array.name }}", BaseAddress + 0x{{ "%x" | format(array.offset) }}U, {{ array.count }}, 0x{{ "%x" | format(array.increment) }}U, {{ array.width }}, "{{ array.cluster_path }}" },
+{% endfor %}
+        };
+
+        [[nodiscard]] static consteval bool addressLayoutIsValid()
+        {
+            for (std::size_t lhs = 0; lhs < register_info.size(); ++lhs) {
+                for (std::size_t rhs = lhs + 1; rhs < register_info.size(); ++rhs) {
+                    const auto &left = register_info[lhs];
+                    const auto &right = register_info[rhs];
+                    const auto leftEnd = left.address + left.width / 8;
+                    const auto rightEnd = right.address + right.width / 8;
+                    const bool overlaps = left.address < rightEnd && right.address < leftEnd;
+                    const bool alternateView = left.address == right.address
+                                               && (!left.alternateRegister.empty() || !left.alternateGroup.empty()
+                                                   || !right.alternateRegister.empty() || !right.alternateGroup.empty());
+                    if (overlaps && !alternateView) {
+                        return false;
+                    }
+                }
+            }
+            for (const auto &array : register_array_info) {
+                for (std::size_t index = 0; index < array.count; ++index) {
+                    const auto address = array.address + index * array.increment;
+                    for (const auto &reg : register_info) {
+                        const auto registerEnd = reg.address + reg.width / 8;
+                        if (address < registerEnd && reg.address < address + array.width / 8) {
+                            return false;
+                        }
+                    }
+                    for (std::size_t otherArrayIndex = 0; otherArrayIndex < register_array_info.size(); ++otherArrayIndex) {
+                        const auto &otherArray = register_array_info[otherArrayIndex];
+                        for (std::size_t otherIndex = 0; otherIndex < otherArray.count; ++otherIndex) {
+                            if (&array == &otherArray && index >= otherIndex) {
+                                continue;
+                            }
+                            const auto otherAddress = otherArray.address + otherIndex * otherArray.increment;
+                            if (address < otherAddress + otherArray.width / 8
+                                && otherAddress < address + array.width / 8) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+
+        static_assert(addressLayoutIsValid(), "Peripheral register addresses overlap");
+
+        [[nodiscard]] static constexpr bool contains(const std::uintptr_t address)
+        {
+            for (const auto &reg : register_info) {
+                if (address >= reg.address && address < reg.address + reg.width / 8) {
+                    return true;
+                }
+            }
+            for (const auto &array : register_array_info) {
+                for (std::size_t index = 0; index < array.count; ++index) {
+                    const auto elementAddress = array.address + index * array.increment;
+                    if (address >= elementAddress && address < elementAddress + array.width / 8) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        struct Clusters
+        {
+{% for register in peripheral.clusters.registers %}
+            using {{ register.cluster_member_identifier }} = typename Peripheral<BaseAddress>::{{ register.identifier }};
+{% endfor %}
+{% for array in peripheral.clusters.arrays %}
+            using {{ array.cluster_member_identifier }} = typename Peripheral<BaseAddress>::{{ array.identifier }};
+{% endfor %}
+{% for cluster in peripheral.clusters.children %}
+{{ emit_cluster(cluster) }}
+{% endfor %}
+        };
+    };
+
+    using DefaultPeripheral = Peripheral<base_address>;
+    using RegisterTypes = typename DefaultPeripheral::Registers;
+
     namespace Clusters
     {
 {% for register in peripheral.registers if register.cluster_identifiers %}
@@ -144,13 +295,13 @@ namespace {{ peripheral.identifier }}
     /** @brief Metadata for registers declared by this peripheral. */
     inline constexpr std::array<details::RegisterInfo, {{ peripheral.registers | length }}> register_info{
 {% for register in peripheral.registers %}
-        details::RegisterInfo{ "{{ register.name }}", {{ register.description | cpp_string }}, base_address + 0x{{ "%x" | format(register.offset) }}U, 0x{{ "%x" | format(register.reset_value) }}U, {{ register.width }}, {{ register.metadata_access }}, {{ register.modified_write_value }}, {{ register.read_action }}, "{{ register.cluster_path }}", "{{ register.alternate_register }}", "{{ register.alternate_group }}", {{ register.fields | length }}, details::AtomicAliasInfo{ 0x{{ "%x" | format(register.atomic_aliases['set']) }}U, 0x{{ "%x" | format(register.atomic_aliases['clear']) }}U, 0x{{ "%x" | format(register.atomic_aliases['toggle']) }}U } },
+        details::RegisterInfo{ "{{ register.name }}", {{ register.description | cpp_string }}, base_address + 0x{{ "%x" | format(register.offset) }}U, 0x{{ "%x" | format(register.reset_value) }}U, {{ register.width }}, {{ register.metadata_access }}, {{ register.modified_write_value }}, {{ register.read_action }}, "{{ register.cluster_path }}", "{{ register.alternate_register }}", "{{ register.alternate_group }}", {{ register.fields | length }}, details::AtomicAliasInfo{ 0x{{ "%x" | format(register.atomic_aliases['set']) }}U, 0x{{ "%x" | format(register.atomic_aliases['clear']) }}U, 0x{{ "%x" | format(register.atomic_aliases['toggle']) }}U }, "{{ register.protection }}", 0x{{ "%x" | format(register.reset_mask) }}U },
 {% endfor %}
     };
 
     inline constexpr std::array<details::RegisterArrayInfo, {{ peripheral.arrays | length }}> register_array_info{
 {% for array in peripheral.arrays %}
-        details::RegisterArrayInfo{ "{{ array.name }}", base_address + 0x{{ "%x" | format(array.offset) }}U, {{ array.count }}, 0x{{ "%x" | format(array.increment) }}U, "{{ array.cluster_path }}" },
+        details::RegisterArrayInfo{ "{{ array.name }}", base_address + 0x{{ "%x" | format(array.offset) }}U, {{ array.count }}, 0x{{ "%x" | format(array.increment) }}U, {{ array.width }}, "{{ array.cluster_path }}" },
 {% endfor %}
     };
 
@@ -170,6 +321,7 @@ namespace {{ peripheral.identifier }}
 {% endfor %}
     };
 {% endif %}
+
     /** @brief Metadata for interrupts associated with this peripheral. */
     inline constexpr std::array<details::InterruptInfo, {{ peripheral.interrupts | length }}> interrupt_info{
 {% for interrupt in peripheral.interrupts %}

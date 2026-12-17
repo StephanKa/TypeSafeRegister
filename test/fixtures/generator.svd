@@ -70,6 +70,37 @@
           <access>read-write</access>
           <resetValue>0</resetValue>
         </register>
+        <register derivedFrom="CONTROL">
+          <name>CONTROL_COPY</name>
+          <description>Inherited control register</description>
+          <addressOffset>0x4</addressOffset>
+        </register>
+        <register>
+          <name>STATUS64</name>
+          <description>Wide status register</description>
+          <addressOffset>0x8</addressOffset>
+          <size>64</size>
+          <access>read-write</access>
+          <protection>s</protection>
+          <resetValue>0x100000000</resetValue>
+          <resetMask>0xFFFFFFFF00000000</resetMask>
+          <fields>
+            <field>
+              <name>READY</name>
+              <bitOffset>0</bitOffset>
+              <bitWidth>1</bitWidth>
+              <access>read-only</access>
+              <readAction>clear</readAction>
+            </field>
+            <field>
+              <name>ACK</name>
+              <bitOffset>1</bitOffset>
+              <bitWidth>1</bitWidth>
+              <access>write-only</access>
+              <modifiedWriteValues>oneToClear</modifiedWriteValues>
+            </field>
+          </fields>
+        </register>
         <cluster>
           <name>CHANNEL</name>
           <description>Channel cluster</description>
@@ -94,8 +125,40 @@
               </field>
             </fields>
           </register>
+          <cluster>
+            <name>CONFIG</name>
+            <description>Nested configuration cluster</description>
+            <addressOffset>0x10</addressOffset>
+            <register>
+              <name>VALUE</name>
+              <addressOffset>0</addressOffset>
+              <size>32</size>
+              <access>read-write</access>
+              <resetValue>0</resetValue>
+            </register>
+          </cluster>
+        </cluster>
+        <cluster>
+          <dim>2</dim>
+          <dimIncrement>0x20</dimIncrement>
+          <dimIndex>0,1</dimIndex>
+          <name>PORT%s</name>
+          <description>Port cluster array</description>
+          <addressOffset>0x60</addressOffset>
+          <register>
+            <name>DATA</name>
+            <addressOffset>0</addressOffset>
+            <size>32</size>
+            <access>read-write</access>
+            <resetValue>0</resetValue>
+          </register>
         </cluster>
       </registers>
+    </peripheral>
+    <peripheral derivedFrom="FIXTURE">
+      <name>FIXTURE_COPY</name>
+      <description>Inherited fixture peripheral</description>
+      <baseAddress>0x50000000</baseAddress>
     </peripheral>
   </peripherals>
 </device>

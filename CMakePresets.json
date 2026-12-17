@@ -214,6 +214,16 @@
       }
     },
     {
+      "name": "win32-gcc-x64-mingw-cpp26-reflection",
+      "inherits": "win32-gcc-x64-mingw-debug",
+      "displayName": "Windows MinGW GCC 16 C++26 Reflection",
+      "description": "Build the experimental SVD reflection example with GCC 16+",
+      "binaryDir": "${sourceDir}/build/debug/${presetName}",
+      "cacheVariables": {
+        "CXX_STANDARD": "26"
+      }
+    },
+    {
       "name": "win32-gcc-x64-mingw-release",
       "displayName": "Windows GCC x64 (MinGW Makefiles) Release",
       "description": "Using GCC x64 compiler with Ninja generator on Windows - Release",
@@ -343,6 +353,11 @@
     {
       "name": "win32-gcc-x64-mingw-debug",
       "configurePreset": "win32-gcc-x64-mingw-debug"
+    },
+    {
+      "name": "win32-gcc-x64-mingw-cpp26-reflection",
+      "configurePreset": "win32-gcc-x64-mingw-cpp26-reflection",
+      "targets": ["SvdReflectionExample"]
     },
     {
       "name": "win32-gcc-x64-mingw-release",

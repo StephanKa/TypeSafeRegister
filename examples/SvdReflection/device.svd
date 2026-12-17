@@ -1,0 +1,236 @@
+<?xml version="1.0" encoding="utf-8"?>
+<device schemaVersion="1.3.10">
+  <vendor>Example Semiconductor</vendor>
+  <vendorID>EXM</vendorID>
+  <name>ExampleMCU</name>
+  <series>Example32</series>
+  <version>1.2</version>
+  <description>Example device covering the supported CMSIS-SVD metadata.</description>
+  <licenseText>SPDX-License-Identifier: MIT</licenseText>
+  <cpu>
+    <name>CM33</name>
+    <revision>r1p0</revision>
+    <endian>little</endian>
+    <mpuPresent>true</mpuPresent>
+    <fpuPresent>true</fpuPresent>
+    <nvicPrioBits>4</nvicPrioBits>
+    <vendorSystickConfig>false</vendorSystickConfig>
+  </cpu>
+  <addressUnitBits>8</addressUnitBits>
+  <width>32</width>
+  <size>32</size>
+  <access>read-write</access>
+  <resetValue>0</resetValue>
+  <resetMask>0xFFFFFFFF</resetMask>
+  <peripherals>
+    <peripheral derivedFrom="TIMER_TEMPLATE">
+      <name>TIMER0</name>
+      <version>2.0</version>
+      <description>Timer with fields, arrays, interrupts, and register clusters.</description>
+      <groupName>TIMER</groupName>
+      <prependToName>TMR0_</prependToName>
+      <appendToName>_REG</appendToName>
+      <headerStructName>Timer0Registers</headerStructName>
+      <baseAddress>0x40000000</baseAddress>
+      <size>32</size>
+      <access>read-write</access>
+      <resetValue>0</resetValue>
+      <resetMask>0xFFFFFFFF</resetMask>
+      <addressBlock>
+        <offset>0</offset>
+        <size>0x200</size>
+        <usage>registers</usage>
+      </addressBlock>
+      <addressBlock>
+        <offset>0x200</offset>
+        <size>0x100</size>
+        <usage>reserved</usage>
+      </addressBlock>
+      <interrupt>
+        <name>TIMER0_IRQ</name>
+        <description>Timer compare or overflow interrupt.</description>
+        <value>24</value>
+      </interrupt>
+      <registers>
+        <register>
+          <name>CONTROL</name>
+          <displayName>Timer Control</displayName>
+          <description>Enables the timer and selects its operating mode.</description>
+          <addressOffset>0x00</addressOffset>
+          <size>32</size>
+          <access>read-write</access>
+          <resetValue>0x00000000</resetValue>
+          <resetMask>0x0000000F</resetMask>
+          <dataType>uint32_t</dataType>
+          <writeConstraint><useEnumeratedValues>true</useEnumeratedValues></writeConstraint>
+          <fields>
+            <field>
+              <name>ENABLE</name>
+              <description>Enables counter operation.</description>
+              <bitOffset>0</bitOffset>
+              <bitWidth>1</bitWidth>
+              <resetValue>0</resetValue>
+              <enumeratedValues>
+                <usage>read-write</usage>
+                <enumeratedValue>
+                  <name>Disabled</name><description>Counter stopped.</description><value>0</value><isDefault>true</isDefault>
+                </enumeratedValue>
+                <enumeratedValue>
+                  <name>Enabled</name><description>Counter running.</description><value>1</value><isDefault>false</isDefault>
+                </enumeratedValue>
+              </enumeratedValues>
+            </field>
+            <field derivedFrom="CONTROL.MODE_TEMPLATE">
+              <name>MODE</name>
+              <description>Selects one-shot, periodic, or PWM operation.</description>
+              <bitOffset>1</bitOffset>
+              <bitWidth>2</bitWidth>
+              <writeConstraint><useEnumeratedValues>true</useEnumeratedValues></writeConstraint>
+              <enumeratedValues derivedFrom="TimerModes">
+                <usage>write</usage>
+                <enumeratedValue><name>OneShot</name><description>Stop at compare.</description><value>0</value></enumeratedValue>
+                <enumeratedValue><name>Periodic</name><description>Restart at compare.</description><value>1</value></enumeratedValue>
+                <enumeratedValue derivedFrom="TimerModes.Pwm"><name>Pwm</name><description>PWM output.</description><value>2</value></enumeratedValue>
+                <enumeratedValue><name>Reserved</name><description>Reserved mode.</description><value>3</value><isDefault>true</isDefault></enumeratedValue>
+              </enumeratedValues>
+            </field>
+            <field>
+              <name>IRQ_ENABLE</name>
+              <description>Controls interrupt generation.</description>
+              <bitOffset>3</bitOffset>
+              <bitWidth>1</bitWidth>
+              <access>read-write</access>
+              <modifiedWriteValues>oneToSet</modifiedWriteValues>
+              <writeConstraint><writeAsRead>true</writeAsRead></writeConstraint>
+              <enumeratedValues>
+                <usage>read</usage>
+                <enumeratedValue><name>Masked</name><value>0</value></enumeratedValue>
+                <enumeratedValue><name>Unmasked</name><value>1</value></enumeratedValue>
+              </enumeratedValues>
+            </field>
+          </fields>
+        </register>
+        <register>
+          <name>STATUS</name>
+          <displayName>Timer Status</displayName>
+          <description>Current timer state.</description>
+          <addressOffset>0x04</addressOffset>
+          <size>32</size>
+          <access>read-only</access>
+          <readAction>modifyExternal</readAction>
+          <fields>
+            <field>
+              <name>READY</name>
+              <description>Counter clock is stable.</description>
+              <lsb>0</lsb><msb>0</msb>
+              <readAction>clear</readAction>
+              <enumeratedValues>
+                <usage>read</usage>
+                <enumeratedValue><name>Busy</name><value>0</value></enumeratedValue>
+                <enumeratedValue><name>Ready</name><value>1</value></enumeratedValue>
+              </enumeratedValues>
+            </field>
+            <field>
+              <name>OVERFLOW</name>
+              <description>Counter wrapped through zero.</description>
+              <lsb>1</lsb><msb>1</msb>
+              <enumeratedValues>
+                <enumeratedValue><name>Clear</name><value>0</value></enumeratedValue>
+                <enumeratedValue><name>Set</name><value>1</value></enumeratedValue>
+              </enumeratedValues>
+            </field>
+          </fields>
+        </register>
+        <register>
+          <name>PRESCALER</name>
+          <description>Four channel prescaler values.</description>
+          <addressOffset>0x08</addressOffset>
+          <size>16</size>
+          <access>read-write</access>
+          <dim>4</dim>
+          <dimIncrement>2</dimIncrement>
+          <dimIndex>0-3</dimIndex>
+          <dimName>PRESCALER%s</dimName>
+          <dimArrayIndex>
+            <headerEnumName>PrescalerIndex</headerEnumName>
+            <enumeratedValue><name>Channel0</name><value>0</value></enumeratedValue>
+            <enumeratedValue><name>Channel1</name><value>1</value></enumeratedValue>
+            <enumeratedValue><name>Channel2</name><value>2</value></enumeratedValue>
+            <enumeratedValue><name>Channel3</name><value>3</value></enumeratedValue>
+          </dimArrayIndex>
+          <fields>
+            <field>
+              <name>DIVIDER</name><description>Clock divisor minus one.</description>
+              <bitOffset>0</bitOffset><bitWidth>8</bitWidth>
+              <writeConstraint><range><minimum>0</minimum><maximum>255</maximum></range></writeConstraint>
+            </field>
+          </fields>
+        </register>
+        <register>
+          <name>COUNT</name>
+          <description>Current 64-bit count.</description>
+          <addressOffset>0x10</addressOffset>
+          <size>64</size>
+          <access>read-write</access>
+          <fields><field><name>VALUE</name><bitRange>[63:0]</bitRange></field></fields>
+        </register>
+        <register derivedFrom="COUNT">
+          <name>COMPARE</name>
+          <displayName>Compare Value</displayName>
+          <description>Count value that raises a compare event.</description>
+          <addressOffset>0x18</addressOffset>
+          <size>64</size>
+          <access>read-write</access>
+          <fields><field derivedFrom="COUNT.VALUE"><name>VALUE</name><bitRange>[63:0]</bitRange></field></fields>
+        </register>
+        <register>
+          <name>IRQ_STATUS</name>
+          <description>Encoded pending interrupt source.</description>
+          <addressOffset>0x20</addressOffset>
+          <size>32</size>
+          <access>read-only</access>
+          <fields>
+            <field>
+              <name>IRQ</name><description>Pending source.</description><bitRange>[1:0]</bitRange>
+              <enumeratedValues>
+                <usage>read</usage>
+                <enumeratedValue><name>None</name><value>0</value></enumeratedValue>
+                <enumeratedValue><name>Compare</name><value>1</value></enumeratedValue>
+                <enumeratedValue><name>Overflow</name><value>2</value></enumeratedValue>
+              </enumeratedValues>
+            </field>
+          </fields>
+        </register>
+        <cluster>
+          <name>CHANNEL</name>
+          <description>Repeated capture/compare channel.</description>
+          <addressOffset>0x100</addressOffset>
+          <dim>2</dim><dimIncrement>0x20</dimIncrement><dimIndex>0,1</dimIndex><dimName>CHANNEL%s</dimName>
+          <register>
+            <name>VALUE</name><description>Channel data.</description><addressOffset>0</addressOffset><size>32</size><access>read-write</access>
+            <fields><field><name>DATA</name><bitRange>[31:0]</bitRange></field></fields>
+          </register>
+          <register>
+            <name>VALUE_ALIAS</name><description>Alternate view of channel data.</description>
+            <alternateGroup>CHANNEL_VALUE</alternateGroup><alternateRegister>VALUE</alternateRegister>
+            <addressOffset>0</addressOffset><size>32</size><access>read-only</access>
+          </register>
+          <cluster>
+            <name>CAPTURE</name><description>Nested capture controls.</description><addressOffset>0x10</addressOffset>
+            <register>
+              <name>EDGE</name><description>Capture edge selection.</description><addressOffset>0</addressOffset><size>8</size>
+              <modifiedWriteValues>oneToToggle</modifiedWriteValues>
+              <fields><field><name>SELECT</name><bitOffset>0</bitOffset><bitWidth>2</bitWidth></field></fields>
+            </register>
+          </cluster>
+        </cluster>
+        <cluster derivedFrom="CHANNEL">
+          <name>CHANNEL_COPY</name><description>Derived channel cluster.</description><addressOffset>0x180</addressOffset>
+          <register derivedFrom="CHANNEL.VALUE">
+            <name>VALUE_COPY</name><addressOffset>0</addressOffset><size>32</size><access>read-write</access>
+          </register>
+        </cluster>
+      </registers>
+    </peripheral>
+  </peripherals>
+</device>

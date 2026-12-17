@@ -23,6 +23,17 @@ ctest --preset win32-gcc-x64-mingw-debug --output-on-failure
 
 `win32-gcc-x64-mingw-debug` adds `C:/msys64/mingw64/bin` to `PATH`. Use the matching release preset for release builds.
 
+### Experimental C++26 SVD Reflection
+
+With GCC 16 or newer, request the reflection example using the existing MinGW preset:
+
+```powershell
+cmake --preset win32-gcc-x64-mingw-cpp26-reflection
+cmake --build --preset win32-gcc-x64-mingw-cpp26-reflection
+```
+
+CMake probes `-std=c++26 -freflection` and only adds `SvdReflectionExample` when the compiler accepts the reflection API. The main library and existing examples remain at C++23 and continue to use Python generation so their current generated API is preserved; Python dependencies and CMSIS-SVD data are still required.
+
 ## Visual Studio
 
 ```powershell

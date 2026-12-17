@@ -10,7 +10,7 @@ CONFIGURE_FILE(../templates/generator/generateDefinition.py.in generateDefinitio
 
 SET(GENERATED_CONFORMANCE_SOURCE ${CMAKE_CURRENT_BINARY_DIR}/generated/TypeSafeRegisterConformance.cpp)
 SET_SOURCE_FILES_PROPERTIES(${GENERATED_CONFORMANCE_SOURCE} PROPERTIES GENERATED TRUE)
-ADD_EXECUTABLE(${PROJECT_NAME} tests.cpp ${GENERATED_CONFORMANCE_SOURCE})
+ADD_EXECUTABLE(${PROJECT_NAME} tests.cpp simulation_backend_tests.cpp ${GENERATED_CONFORMANCE_SOURCE})
 TARGET_INCLUDE_DIRECTORIES(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated ../include)
 
 TARGET_LINK_LIBRARIES(${PROJECT_NAME} PRIVATE project_warnings project_options Catch2::Catch2WithMain)
@@ -53,3 +53,15 @@ CATCH_DISCOVER_TESTS(
         COMMAND ${Python_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/generator_tests.py
             ${CMAKE_CURRENT_BINARY_DIR}/generateDefinition.py
             ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/generator.svd)
+
+    FOREACH (NEGATIVE_CASE IN ITEMS readonly_write writeonly_read wrong_enum out_of_range mixed_register_fields)
+        ADD_TEST(NAME negative_compile.${NEGATIVE_CASE}
+            COMMAND ${CMAKE_COMMAND}
+                -DCXX=${CMAKE_CXX_COMPILER}
+                -DCXX_ID=${CMAKE_CXX_COMPILER_ID}
+                -DCXX_STANDARD=${CMAKE_CXX_STANDARD}
+                -DINCLUDE_DIR=${PROJECT_SOURCE_DIR}/include
+                -DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}/negative/${NEGATIVE_CASE}.cpp
+                -DOUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/negative/${NEGATIVE_CASE}
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/negative_compile_test.cmake)
+    ENDFOREACH ()

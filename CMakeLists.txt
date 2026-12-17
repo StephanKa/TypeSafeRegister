@@ -12,6 +12,9 @@ ENDIF ()
 
 IF (NOT DEFINED CXX_STANDARD)
     SET(CMAKE_CXX_STANDARD 23)
+ELSEIF (CXX_STANDARD GREATER_EQUAL 26)
+    SET(CMAKE_CXX_STANDARD 23)
+    MESSAGE(STATUS "Keeping the library at C++23; C++26 is isolated to the reflection example.")
 ELSE ()
     SET(CMAKE_CXX_STANDARD ${CXX_STANDARD})
 ENDIF ()
@@ -77,6 +80,27 @@ ENDIF ()
 
 # Set the project name to your project name, my project isn't very descriptive
 PROJECT(TypeSafeRegister VERSION 1.0.0 LANGUAGES CXX)
+
+SET(TYPESAFE_REGISTER_HAS_CPP26_REFLECTION OFF)
+IF (DEFINED CXX_STANDARD AND CXX_STANDARD GREATER_EQUAL 26 AND
+    CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 16)
+    EXECUTE_PROCESS(
+        COMMAND "${CMAKE_CXX_COMPILER}" -std=c++26 -freflection -fsyntax-only
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Cpp26ReflectionProbe.cpp"
+        RESULT_VARIABLE TYPESAFE_REGISTER_REFLECTION_PROBE_RESULT
+        OUTPUT_QUIET
+        ERROR_QUIET)
+    IF (TYPESAFE_REGISTER_REFLECTION_PROBE_RESULT EQUAL 0)
+        SET(TYPESAFE_REGISTER_HAS_CPP26_REFLECTION ON)
+    ENDIF ()
+ENDIF ()
+
+IF (TYPESAFE_REGISTER_HAS_CPP26_REFLECTION)
+    MESSAGE(STATUS "C++26 reflection is available; enabling the experimental SVD reflection example.")
+ELSEIF (DEFINED CXX_STANDARD AND CXX_STANDARD GREATER_EQUAL 26)
+    MESSAGE(STATUS "C++26 reflection is unavailable; the experimental SVD reflection example is disabled.")
+ENDIF ()
+
 INCLUDE(cmake/StandardProjectSettings.cmake)
 INCLUDE(cmake/PreventInSourceBuilds.cmake)
 INCLUDE(GNUInstallDirs)

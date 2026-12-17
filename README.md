@@ -61,6 +61,19 @@ cmake --preset clang-22-debug \
 
 Generated peripheral headers are build artifacts under `<build-directory>/generated/`; change the generator or templates, not generated files.
 
+## Experimental C++26 Reflection
+
+With GCC 16 or newer, request the reflection example with the MinGW preset:
+
+```bash
+cmake --preset win32-gcc-x64-mingw-cpp26-reflection
+cmake --build --preset win32-gcc-x64-mingw-cpp26-reflection
+```
+
+CMake probes for C++26 reflection support and adds this target only when the compiler accepts `-std=c++26 -freflection` and the `std::meta` API. The example parses its embedded SVD at compile time and uses reflection to synthesize a register-map aggregate.
+
+This is an experimental path, not yet a replacement for the Python/Jinja generator that creates the full TypeSafeRegister peripheral API. Existing examples and tests still use Python generation, so keep the Python packages and CMSIS-SVD data available. See [`build.md`](build.md) for build details.
+
 ## Build Documentation
 
 Install the Sphinx dependencies, configure the documentation target, and build it:
@@ -261,9 +274,10 @@ Register name:    SHORTS
 - Read-modify-write operations are available only when both register access and SVD side-effect policies make them safe; `writeRaw()` provides an explicit single hardware write
 - Typed enum decoding returns `std::expected`, preserving unknown hardware values instead of manufacturing enum values
 - SVD `modifiedWriteValues`, `readAction`, write constraints, write-once access, arrays, aliases, clusters, and `dimIndex` labels are preserved or validated
-- The host simulation backend shares storage by address, models SVD side effects, supports aliases and runtime array indexing, and accepts hooks for device-specific `readAction=modify` behavior
+- The host simulation backend shares storage by address, records ordered reads/writes, supports injected read sequences and write-side-effect hooks, and models SVD side effects
+- Generated `Peripheral<BaseAddress>` models provide base-relative register types, nested cluster types, per-instance simulation storage, and compile-time address-layout checks
 - Generated field, enum, register-array, cluster, interrupt, and address-block metadata is available at compile time
-- Every generated peripheral participates in compile-time conformance checks; a curated SVD fixture covers generator-only behavior
+- Generator fixtures cover inheritance, nested/dimensioned clusters, 64-bit registers, alternate views, reset masks, access side effects, constraints, and generated-header output
 - `ENABLE_OUTPUT` selects `std::format` for C++20+; only explicit pre-C++20 compatibility builds use `{fmt}`
 - `-DENABLE_AMALGAMATION=ON` generates `generated/include/TypeSafeRegister.hpp`, a single header containing all public runtime register types. Build the `TypeSafeRegisterAmalgamation` target to generate it. Device-specific SVD peripheral headers remain generated separately.
 - Type-safe access prevents fields from one register being used with another register
@@ -275,9 +289,21 @@ Register name:    SHORTS
 
 Use `writeRaw(value)` for write-only command registers. Named `setBits()`, `clearBits()`, `toggleBits()`, `replace()`, and `modify()` are constrained to registers where a read-modify-write transaction is valid. Generated write-one/zero command fields expose `clear(field)`, `set(field)`, or `toggle(field)` instead.
 
+Use `writeOnce(value)` (or `write_once(value)`) for a direct, full-register write to `WRITEONLY`, `WRITEONCE`, or `READWRITEONCE` registers. For a `WRITEONLY` register, `writeOnce(field, value, ...)` starts from the SVD reset value, merges the supplied fields, and performs exactly one write without reading hardware. Host simulation accepts the first write for `WRITEONCE`/`READWRITEONCE` registers and ignores later writes until `reset()`; MMIO builds issue the volatile write directly. `modify()` reads once and performs at most one write, and accepts either a value-transforming operation or an operation that updates a `RegisterWidth&`.
+
+Multiple fields can be updated atomically in one logical operation with `modify(Field1{}, value1, Field2{}, value2, ...)`. All field descriptors must belong to the register and be writable; ownership and read/write access are compile-time checked. The implementation performs one register read and one register write.
+
+`criticalSection(operation)` or `critical_section(operation)` runs a caller-provided transaction operation. The overload accepting the register is intended to keep transaction code together; it does not disable interrupts or emulate synchronization. The caller must use its platform critical-section mechanism outside the operation when interrupts or preemption must be excluded.
+
+Critical-section behavior is policy-based. `criticalSection<Policy>(operation)` and `critical_section<Policy>(operation)` pass a no-argument transaction callable to `Policy::run()`. The default `details::NoopCriticalSectionPolicy` is empty and inlined, so it adds no synchronization or runtime overhead. Embedded applications can supply a project policy that enters and exits the platform critical section.
+
 Enumerated fields support `readEnum(field)` and `trySet(field, value)`. Numeric fields support `tryReplace(field, value)` and `replace<Field, Value>()`; these validate generated SVD ranges and enumerated-value constraints. Register arrays retain zero-overhead `at<Index>()` and add checked runtime `at(index)` returning `std::expected`.
 
 Host builds use `details::SimulationBackend`; embedded builds select `details::MmioBackend` through `TYPESAFE_REGISTER_MMIO`. `BasicRegister` and `BasicRegisterArray` accept a custom backend for tracing or test doubles. `peek()` is intentionally available only on simulated registers.
+
+Generated peripheral namespaces retain their existing flat register objects and also expose `Peripheral<BaseAddress>`. Its nested register aliases and `Clusters` types are relative to the selected base, while `Registers` is a compile-time type list. `contains(address)` and a `static_assert` validate the generated register layout. Register arrays and derived peripherals can therefore be used with distinct base addresses without sharing simulated storage.
+
+The host backend keeps a fixed-capacity access log (`SimulationBackend::accesses()`), supports per-address `setReadSequence()` and `setWriteHook()`, and clears all simulated state with `resetAll()`. The log has capacity 1024; check `hasAccessLogOverflowed()` if a test may exceed it. These facilities are simulation-only and do not add work to MMIO builds.
 
 ## Atomic Register Aliases
 
@@ -298,6 +324,8 @@ cmake --preset win32-gcc-x64-mingw-debug -DTYPESAFE_REGISTER_ATOMIC_ALIASES_FILE
 ```
 
 When configured, named bit operations use one write to the corresponding hardware alias. Host simulation applies the equivalent operation to the primary register state.
+
+Cortex-M bit-band-capable SRAM and peripheral registers also provide `bitBandSet(field)`, `bitBandClear(field)`, and `bitBandRead(field)` for single-bit fields. The API is constrained to addresses in the architectural bit-band regions and uses the alias word for MMIO access.
 
 ## Package Consumption
 

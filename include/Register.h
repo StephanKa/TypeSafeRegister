@@ -15,8 +15,46 @@
 #include <expected>
 #include <limits>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
+namespace details {
+template<typename Field, typename... OwnedFields>
+struct FieldOwnedWritable
+  : std::bool_constant<((std::is_same_v<std::remove_cvref_t<Field>, std::remove_cvref_t<OwnedFields>> || ...)) && WriteConcept<decltype(std::remove_cvref_t<Field>::Type)>>
+{
+};
+
+template<typename RegisterType, typename OwnedTuple, typename... Arguments>
+struct FieldModifyArgumentsValidImpl : std::false_type
+{
+};
+
+template<typename RegisterType, typename... OwnedFields>
+struct FieldModifyArgumentsValidImpl<RegisterType, std::tuple<OwnedFields...>> : std::true_type
+{
+};
+
+template<typename RegisterType, typename... OwnedFields, typename Field, typename Value, typename... Remaining>
+struct FieldModifyArgumentsValidImpl<RegisterType, std::tuple<OwnedFields...>, Field, Value, Remaining...>
+  : std::bool_constant<FieldOwnedWritable<Field, OwnedFields...>::value
+                       && (sizeof...(Remaining) == 0U || FieldModifyArgumentsValidImpl<RegisterType, std::tuple<OwnedFields...>, Remaining...>::value)>
+{
+};
+
+template<typename RegisterType, typename OwnedTuple, typename... Arguments>
+concept FieldModifyArgumentsValid = FieldModifyArgumentsValidImpl<RegisterType, OwnedTuple, Arguments...>::value;
+
+/** @brief Default critical-section policy: inline without synchronization. */
+struct NoopCriticalSectionPolicy
+{
+    template<typename Operation>
+    static decltype(auto) run(Operation &&operation) noexcept(noexcept(std::forward<Operation>(operation)()))
+    {
+        return std::forward<Operation>(operation)();
+    }
+};
+}// namespace details
 
 /**
  * @brief Type-safe view of an SVD register.
@@ -31,22 +69,22 @@
  * @tparam Fields Generated field descriptor types owned by this register.
  */
 template<typename Backend,
-    typename RegisterWidth,
-    std::uintptr_t BaseAddress,
-    RegisterWidth ResetValue,
-    typename RegisterType,
-    details::FixedString Name,
-    details::ModifiedWriteValue RegisterModifiedWrite,
-    details::ReadAction RegisterReadAction,
-    details::AtomicAliasInfo AtomicAliases,
-    typename... Fields>
-        requires details::RegisterBackend<Backend, RegisterWidth>
+  typename RegisterWidth,
+  std::uintptr_t BaseAddress,
+  RegisterWidth ResetValue,
+  typename RegisterType,
+  details::FixedString Name,
+  details::ModifiedWriteValue RegisterModifiedWrite,
+  details::ReadAction RegisterReadAction,
+  details::AtomicAliasInfo AtomicAliases,
+  typename... Fields>
+    requires details::RegisterBackend<Backend, RegisterWidth>
 class BasicRegister
 {
-        static constexpr bool fieldsHaveOrdinaryRead = ((Fields::readAction == details::ReadAction::None) && ...);
-        static constexpr bool fieldsHaveOrdinaryWrite = ((Fields::modifiedWriteValue == details::ModifiedWriteValue::None) && ...);
-        static constexpr bool readSafe = RegisterReadAction == details::ReadAction::None && fieldsHaveOrdinaryRead;
-        static constexpr bool rmwSafe = readSafe && RegisterModifiedWrite == details::ModifiedWriteValue::None && fieldsHaveOrdinaryWrite;
+    static constexpr bool fieldsHaveOrdinaryRead = ((Fields::readAction == details::ReadAction::None) && ...);
+    static constexpr bool fieldsHaveOrdinaryWrite = ((Fields::modifiedWriteValue == details::ModifiedWriteValue::None) && ...);
+    static constexpr bool readSafe = RegisterReadAction == details::ReadAction::None && fieldsHaveOrdinaryRead;
+    static constexpr bool rmwSafe = readSafe && RegisterModifiedWrite == details::ModifiedWriteValue::None && fieldsHaveOrdinaryWrite;
 
   public:
     /**
@@ -65,8 +103,7 @@ class BasicRegister
     void writeRaw(const RegisterWidth registerValue)
         requires details::WriteConcept<RegisterType>
     {
-        if constexpr (!Backend::simulated || RegisterModifiedWrite == details::ModifiedWriteValue::None
-                      || RegisterModifiedWrite == details::ModifiedWriteValue::Modify) {
+        if constexpr (!Backend::simulated || RegisterModifiedWrite == details::ModifiedWriteValue::None || RegisterModifiedWrite == details::ModifiedWriteValue::Modify) {
             assign(registerValue);
         } else {
             const auto currentValue = value();
@@ -137,13 +174,12 @@ class BasicRegister
         assign(static_cast<RegisterWidth>(value() | bitMask));
     }
 
-    /** @brief Set selected bits using a read-modify-write operation. */
+    /** @brief Set selected bits using an atomic alias when available, otherwise read-modify-write. */
     void setBits(const RegisterWidth bitMask)
-        requires details::WriteConcept<RegisterType>
-                 && ((AtomicAliases.set != 0U) || (details::ReadWriteConcept<RegisterType> && rmwSafe))
+        requires details::WriteConcept<RegisterType> && ((AtomicAliases.set != 0U) || (details::ReadWriteConcept<RegisterType> && rmwSafe))
     {
-        if constexpr (AtomicAliases.set != 0U && !Backend::simulated) {
-            Backend::template write<RegisterWidth>(AtomicAliases.set, bitMask, RegisterWidth{});
+        if constexpr (AtomicAliases.set != 0U) {
+            writeAtomicAlias(AtomicAliases.set, bitMask, details::AtomicAliasOperation::Set);
         } else {
             assign(static_cast<RegisterWidth>(value() | bitMask));
         }
@@ -173,13 +209,12 @@ class BasicRegister
         assign(static_cast<RegisterWidth>(value() & bitMask));
     }
 
-    /** @brief Clear selected bits using a read-modify-write operation. */
+    /** @brief Clear selected bits using an atomic alias when available, otherwise read-modify-write. */
     void clearBits(const RegisterWidth bitMask)
-        requires details::WriteConcept<RegisterType>
-                 && ((AtomicAliases.clear != 0U) || (details::ReadWriteConcept<RegisterType> && rmwSafe))
+        requires details::WriteConcept<RegisterType> && ((AtomicAliases.clear != 0U) || (details::ReadWriteConcept<RegisterType> && rmwSafe))
     {
-        if constexpr (AtomicAliases.clear != 0U && !Backend::simulated) {
-            Backend::template write<RegisterWidth>(AtomicAliases.clear, bitMask, RegisterWidth{});
+        if constexpr (AtomicAliases.clear != 0U) {
+            writeAtomicAlias(AtomicAliases.clear, bitMask, details::AtomicAliasOperation::Clear);
         } else {
             assign(static_cast<RegisterWidth>(value() & ~bitMask));
         }
@@ -209,15 +244,56 @@ class BasicRegister
         assign(static_cast<RegisterWidth>(value() ^ bitMask));
     }
 
-    /** @brief Toggle selected bits using a read-modify-write operation. */
+    /** @brief Toggle selected bits using an atomic alias when available, otherwise read-modify-write. */
     void toggleBits(const RegisterWidth bitMask)
-        requires details::WriteConcept<RegisterType>
-                 && ((AtomicAliases.toggle != 0U) || (details::ReadWriteConcept<RegisterType> && rmwSafe))
+        requires details::WriteConcept<RegisterType> && ((AtomicAliases.toggle != 0U) || (details::ReadWriteConcept<RegisterType> && rmwSafe))
     {
-        if constexpr (AtomicAliases.toggle != 0U && !Backend::simulated) {
-            Backend::template write<RegisterWidth>(AtomicAliases.toggle, bitMask, RegisterWidth{});
+        if constexpr (AtomicAliases.toggle != 0U) {
+            writeAtomicAlias(AtomicAliases.toggle, bitMask, details::AtomicAliasOperation::Toggle);
         } else {
             assign(static_cast<RegisterWidth>(value() ^ bitMask));
+        }
+    }
+
+    /** @brief Set one field bit using a Cortex-M bit-band alias address. */
+    template<typename Field>
+        requires details::BitBandCapableBit<BaseAddress, Field::bitOffset> && details::WriteConcept<RegisterType> && details::WriteConcept<decltype(Field::Type)>
+                 && (Field::bitWidth == 1U) && (std::is_same_v<std::remove_cvref_t<Field>, std::remove_cvref_t<Fields>> || ...)
+    void bitBandSet([[maybe_unused]] Field field)
+    {
+        constexpr auto aliasAddress = details::bitBandAliasAddress<BaseAddress, Field::bitOffset>();
+        if constexpr (std::is_same_v<Backend, details::SimulationBackend>) {
+            Backend::template writeBitBand<RegisterWidth>(BaseAddress, Field::mask, true, ResetValue, aliasAddress);
+        } else {
+            Backend::template write<std::uint32_t>(aliasAddress, 1U, 0U);
+        }
+    }
+
+    /** @brief Clear one field bit using a Cortex-M bit-band alias address. */
+    template<typename Field>
+        requires details::BitBandCapableBit<BaseAddress, Field::bitOffset> && details::WriteConcept<RegisterType> && details::WriteConcept<decltype(Field::Type)>
+                 && (Field::bitWidth == 1U) && (std::is_same_v<std::remove_cvref_t<Field>, std::remove_cvref_t<Fields>> || ...)
+    void bitBandClear([[maybe_unused]] Field field)
+    {
+        constexpr auto aliasAddress = details::bitBandAliasAddress<BaseAddress, Field::bitOffset>();
+        if constexpr (std::is_same_v<Backend, details::SimulationBackend>) {
+            Backend::template writeBitBand<RegisterWidth>(BaseAddress, Field::mask, false, ResetValue, aliasAddress);
+        } else {
+            Backend::template write<std::uint32_t>(aliasAddress, 0U, 0U);
+        }
+    }
+
+    /** @brief Read one field bit through its Cortex-M bit-band alias address. */
+    template<typename Field>
+        requires details::BitBandCapableBit<BaseAddress, Field::bitOffset> && details::ReadConcept<RegisterType> && details::ReadConcept<decltype(Field::Type)>
+                 && (Field::bitWidth == 1U) && (std::is_same_v<std::remove_cvref_t<Field>, std::remove_cvref_t<Fields>> || ...)
+    [[nodiscard]] std::uint32_t bitBandRead([[maybe_unused]] Field field) const
+    {
+        constexpr auto aliasAddress = details::bitBandAliasAddress<BaseAddress, Field::bitOffset>();
+        if constexpr (std::is_same_v<Backend, details::SimulationBackend>) {
+            return Backend::template readBitBand<RegisterWidth>(BaseAddress, Field::mask, ResetValue, aliasAddress);
+        } else {
+            return Backend::template read<std::uint32_t>(aliasAddress, 0U);
         }
     }
 
@@ -280,9 +356,8 @@ class BasicRegister
     {
         static_assert((std::is_same_v<std::remove_cvref_t<Field>, std::remove_cvref_t<Fields>> || ...), "Bitfield not defined for register");
         if (!Field::accepts(fieldValue)) {
-            return std::unexpected(Field::writeConstraint.kind == details::WriteConstraintKind::Range
-                                     ? details::WriteError::ValueOutOfRange
-                                     : details::WriteError::ValueNotEnumerated);
+            return std::unexpected(
+              Field::writeConstraint.kind == details::WriteConstraintKind::Range ? details::WriteError::ValueOutOfRange : details::WriteError::ValueNotEnumerated);
         }
         if constexpr (Field::writeConstraint.kind == details::WriteConstraintKind::WriteAsRead) {
             if (read(field) != fieldValue) {
@@ -345,12 +420,16 @@ class BasicRegister
      */
     template<typename Field>
         requires details::WriteConcept<RegisterType> && details::WriteConcept<decltype(Field::Type)>
-                 && (Field::modifiedWriteValue == details::ModifiedWriteValue::Clear
-                     || Field::modifiedWriteValue == details::ModifiedWriteValue::OneToClear
-                     || Field::modifiedWriteValue == details::ModifiedWriteValue::ZeroToClear)
+                 && (Field::modifiedWriteValue == details::ModifiedWriteValue::Clear || Field::modifiedWriteValue == details::ModifiedWriteValue::OneToClear
+                     || Field::modifiedWriteValue == details::ModifiedWriteValue::ZeroToClear || AtomicAliases.clear != 0U)
+                 && (std::is_same_v<std::remove_cvref_t<Field>, std::remove_cvref_t<Fields>> || ...)
     void clear([[maybe_unused]] Field field)
     {
-        command<Field, details::ModifiedWriteValue::OneToClear>();
+        if constexpr (AtomicAliases.clear != 0U) {
+            writeAtomicAlias(AtomicAliases.clear, Field::mask, details::AtomicAliasOperation::Clear);
+        } else {
+            command<Field, details::ModifiedWriteValue::OneToClear>();
+        }
     }
 
     /**
@@ -360,12 +439,16 @@ class BasicRegister
      */
     template<typename Field>
         requires details::WriteConcept<RegisterType> && details::WriteConcept<decltype(Field::Type)>
-                 && (Field::modifiedWriteValue == details::ModifiedWriteValue::Set
-                     || Field::modifiedWriteValue == details::ModifiedWriteValue::OneToSet
-                     || Field::modifiedWriteValue == details::ModifiedWriteValue::ZeroToSet)
+                 && (Field::modifiedWriteValue == details::ModifiedWriteValue::Set || Field::modifiedWriteValue == details::ModifiedWriteValue::OneToSet
+                     || Field::modifiedWriteValue == details::ModifiedWriteValue::ZeroToSet || AtomicAliases.set != 0U)
+                 && (std::is_same_v<std::remove_cvref_t<Field>, std::remove_cvref_t<Fields>> || ...)
     void set([[maybe_unused]] Field field)
     {
-        command<Field, details::ModifiedWriteValue::OneToSet>();
+        if constexpr (AtomicAliases.set != 0U) {
+            writeAtomicAlias(AtomicAliases.set, Field::mask, details::AtomicAliasOperation::Set);
+        } else {
+            command<Field, details::ModifiedWriteValue::OneToSet>();
+        }
     }
 
     /**
@@ -375,17 +458,21 @@ class BasicRegister
      */
     template<typename Field>
         requires details::WriteConcept<RegisterType> && details::WriteConcept<decltype(Field::Type)>
-                 && (Field::modifiedWriteValue == details::ModifiedWriteValue::OneToToggle
-                     || Field::modifiedWriteValue == details::ModifiedWriteValue::ZeroToToggle)
+                 && (Field::modifiedWriteValue == details::ModifiedWriteValue::OneToToggle || Field::modifiedWriteValue == details::ModifiedWriteValue::ZeroToToggle
+                     || AtomicAliases.toggle != 0U)
+                 && (std::is_same_v<std::remove_cvref_t<Field>, std::remove_cvref_t<Fields>> || ...)
     void toggle([[maybe_unused]] Field field)
     {
-        command<Field, details::ModifiedWriteValue::OneToToggle>();
+        if constexpr (AtomicAliases.toggle != 0U) {
+            writeAtomicAlias(AtomicAliases.toggle, Field::mask, details::AtomicAliasOperation::Toggle);
+        } else {
+            command<Field, details::ModifiedWriteValue::OneToToggle>();
+        }
     }
 
     /** @brief Issue a field write whose SVD policy is `modify`. */
     template<typename Field>
-        requires details::WriteConcept<RegisterType> && details::WriteConcept<decltype(Field::Type)>
-                 && (Field::modifiedWriteValue == details::ModifiedWriteValue::Modify)
+        requires details::WriteConcept<RegisterType> && details::WriteConcept<decltype(Field::Type)> && (Field::modifiedWriteValue == details::ModifiedWriteValue::Modify)
     void writeModified([[maybe_unused]] Field field, const RegisterWidth fieldValue)
     {
         static_assert((std::is_same_v<std::remove_cvref_t<Field>, std::remove_cvref_t<Fields>> || ...), "Bitfield not defined for register");
@@ -427,7 +514,93 @@ class BasicRegister
         requires details::ReadWriteConcept<RegisterType> && rmwSafe
     void modify(Operation &&operation)
     {
-        assign(static_cast<RegisterWidth>(std::forward<Operation>(operation)(value())));
+        if constexpr (std::is_invocable_v<Operation &, RegisterWidth &>) {
+            auto updatedValue = value();
+            if constexpr (std::is_void_v<std::invoke_result_t<Operation &, RegisterWidth &>>) {
+                std::forward<Operation>(operation)(updatedValue);
+                assign(updatedValue);
+            } else {
+                assign(static_cast<RegisterWidth>(std::forward<Operation>(operation)(updatedValue)));
+            }
+        } else if constexpr (std::is_invocable_v<Operation &, RegisterWidth>) {
+            assign(static_cast<RegisterWidth>(std::forward<Operation>(operation)(value())));
+        } else {
+            static_assert(std::is_invocable_v<Operation &, RegisterWidth>, "modify() operation must accept the register value");
+        }
+    }
+
+    /** @brief Coalesce multiple field assignments into one read and one write. */
+    template<typename Field, typename FieldValue, typename... Arguments>
+        requires details::ReadWriteConcept<RegisterType> && rmwSafe
+                 && details::FieldModifyArgumentsValid<RegisterType, std::tuple<std::remove_cvref_t<Fields>...>, Field, FieldValue, Arguments...>
+    void modify([[maybe_unused]] Field field, const FieldValue fieldValue, Arguments &&...arguments)
+    {
+        auto updatedValue = value();
+        applyModifiedField(updatedValue, field, static_cast<RegisterWidth>(fieldValue));
+        if constexpr (sizeof...(Arguments) > 0U) {
+            applyModifiedFields(updatedValue, std::forward<Arguments>(arguments)...);
+        }
+        assign(updatedValue);
+    }
+
+    /** @brief Write a register once in simulation and issue one write to MMIO. */
+    void writeOnce(const RegisterWidth registerValue)
+        requires std::is_same_v<std::remove_cvref_t<RegisterType>, WRITEONLY> || std::is_same_v<std::remove_cvref_t<RegisterType>, WRITEONCE>
+                 || std::is_same_v<std::remove_cvref_t<RegisterType>, READWRITEONCE>
+    {
+        assign(registerValue);
+    }
+
+    /** @brief Build a write-only register value from reset defaults and field values. */
+    template<typename Field, typename FieldValue, typename... Arguments>
+        requires std::is_same_v<std::remove_cvref_t<RegisterType>, WRITEONLY>
+                 && details::FieldModifyArgumentsValid<RegisterType, std::tuple<std::remove_cvref_t<Fields>...>, Field, FieldValue, Arguments...>
+    void writeOnce(Field field, const FieldValue fieldValue, Arguments &&...arguments)
+    {
+        auto registerValue = ResetValue;
+        applyModifiedField(registerValue, field, static_cast<RegisterWidth>(fieldValue));
+        if constexpr (sizeof...(Arguments) > 0U) {
+            applyModifiedFields(registerValue, std::forward<Arguments>(arguments)...);
+        }
+        assign(registerValue);
+    }
+
+    /** @brief C++-style alias for writeOnce(). */
+    void write_once(const RegisterWidth registerValue)
+        requires std::is_same_v<std::remove_cvref_t<RegisterType>, WRITEONLY> || std::is_same_v<std::remove_cvref_t<RegisterType>, WRITEONCE>
+                 || std::is_same_v<std::remove_cvref_t<RegisterType>, READWRITEONCE>
+    {
+        writeOnce(registerValue);
+    }
+
+    /** @brief C++-style field/value alias for writeOnce(). */
+    template<typename Field, typename FieldValue, typename... Arguments>
+        requires std::is_same_v<std::remove_cvref_t<RegisterType>, WRITEONLY>
+                 && details::FieldModifyArgumentsValid<RegisterType, std::tuple<std::remove_cvref_t<Fields>...>, Field, FieldValue, Arguments...>
+    void write_once(Field field, const FieldValue fieldValue, Arguments &&...arguments)
+    {
+        writeOnce(field, fieldValue, std::forward<Arguments>(arguments)...);
+    }
+
+    /** @brief Run an operation as one logical register transaction. */
+    template<typename Policy = details::NoopCriticalSectionPolicy, typename Operation>
+    decltype(auto) criticalSection(Operation &&operation)
+    {
+        if constexpr (std::is_invocable_v<Operation &, BasicRegister &>) {
+            return Policy::template run<>([&] { return std::forward<Operation>(operation)(*this); });
+        } else if constexpr (std::is_invocable_v<Operation &>) {
+            return Policy::template run<>([&] { return std::forward<Operation>(operation)(); });
+        } else {
+            static_assert(
+              std::is_invocable_v<Operation &, BasicRegister &> || std::is_invocable_v<Operation &>, "criticalSection() operation must accept this register or no arguments");
+        }
+    }
+
+    /** @brief C++-style alias for criticalSection(). */
+    template<typename Policy = details::NoopCriticalSectionPolicy, typename Operation>
+    decltype(auto) critical_section(Operation &&operation)
+    {
+        return criticalSection<Policy>(std::forward<Operation>(operation));
     }
 
     /** @brief Restore the SVD reset value in host simulation builds. */
@@ -444,8 +617,8 @@ class BasicRegister
     }
 
     /** @brief Configure simulation behavior for SVD `readAction=modify`. */
-    void setReadModifyHook(typename Backend::template ReadModifyHook<RegisterWidth> hook)
-        requires Backend::simulated
+    void setReadModifyHook(RegisterWidth (*hook)(RegisterWidth, RegisterWidth))
+        requires Backend::simulated && requires { Backend::template setReadModifyHook<RegisterWidth>(BaseAddress, hook); }
     {
         Backend::template setReadModifyHook<RegisterWidth>(BaseAddress, hook);
     }
@@ -486,9 +659,18 @@ class BasicRegister
     }
 
   private:
+    void writeAtomicAlias(const std::uintptr_t aliasAddress, const RegisterWidth bitMask, const details::AtomicAliasOperation operation)
+    {
+        if constexpr (std::is_same_v<Backend, details::SimulationBackend>) {
+            Backend::template writeAtomicAlias<RegisterWidth>(BaseAddress, aliasAddress, bitMask, ResetValue, operation);
+        } else {
+            Backend::template write<RegisterWidth>(aliasAddress, bitMask, RegisterWidth{});
+        }
+    }
+
     [[nodiscard]] RegisterWidth value() const
     {
-    return Backend::template read<RegisterWidth>(BaseAddress, ResetValue);
+        return Backend::template read<RegisterWidth>(BaseAddress, ResetValue);
     }
 
     void assign(const RegisterWidth registerValue)
@@ -497,6 +679,25 @@ class BasicRegister
             Backend::template writeOnce<RegisterWidth>(BaseAddress, registerValue, ResetValue);
         } else {
             Backend::template write<RegisterWidth>(BaseAddress, registerValue, ResetValue);
+        }
+    }
+
+    template<typename Field>
+    void applyModifiedField(RegisterWidth &updatedValue, [[maybe_unused]] Field field, const RegisterWidth fieldValue)
+    {
+        using FieldType = std::remove_cvref_t<Field>;
+        static_assert((std::is_same_v<FieldType, std::remove_cvref_t<Fields>> || ...), "Bitfield not defined for register");
+        static_assert(details::WriteConcept<decltype(FieldType::Type)>, "Field is read-only");
+        const auto encodedValue = static_cast<RegisterWidth>((fieldValue << FieldType::bitOffset) & FieldType::mask);
+        updatedValue = static_cast<RegisterWidth>((updatedValue & ~FieldType::mask) | encodedValue);
+    }
+
+    template<typename Field, typename... Remaining>
+    void applyModifiedFields(RegisterWidth &updatedValue, Field field, const RegisterWidth fieldValue, Remaining &&...remaining)
+    {
+        applyModifiedField(updatedValue, field, fieldValue);
+        if constexpr (sizeof...(Remaining) > 0U) {
+            applyModifiedFields(updatedValue, std::forward<Remaining>(remaining)...);
         }
     }
 
@@ -513,8 +714,7 @@ class BasicRegister
             } else {
                 assign(static_cast<RegisterWidth>(currentValue ^ Field::mask));
             }
-        } else if constexpr (Field::modifiedWriteValue == details::ModifiedWriteValue::ZeroToClear
-                             || Field::modifiedWriteValue == details::ModifiedWriteValue::ZeroToSet
+        } else if constexpr (Field::modifiedWriteValue == details::ModifiedWriteValue::ZeroToClear || Field::modifiedWriteValue == details::ModifiedWriteValue::ZeroToSet
                              || Field::modifiedWriteValue == details::ModifiedWriteValue::ZeroToToggle) {
             assign(static_cast<RegisterWidth>(~Field::mask));
         } else {
@@ -533,15 +733,17 @@ class BasicRegister
             } else if constexpr (RegisterReadAction == details::ReadAction::Modify) {
                 updatedValue = Backend::template applyReadModify<RegisterWidth>(BaseAddress, updatedValue, std::numeric_limits<RegisterWidth>::max());
             }
-            ([&] {
-                if constexpr (Fields::readAction == details::ReadAction::Clear) {
-                    updatedValue = static_cast<RegisterWidth>(updatedValue & ~Fields::mask);
-                } else if constexpr (Fields::readAction == details::ReadAction::Set) {
-                    updatedValue = static_cast<RegisterWidth>(updatedValue | Fields::mask);
-                } else if constexpr (Fields::readAction == details::ReadAction::Modify) {
-                    updatedValue = Backend::template applyReadModify<RegisterWidth>(BaseAddress, updatedValue, Fields::mask);
-                }
-            }(), ...);
+            (
+              [&] {
+                  if constexpr (Fields::readAction == details::ReadAction::Clear) {
+                      updatedValue = static_cast<RegisterWidth>(updatedValue & ~Fields::mask);
+                  } else if constexpr (Fields::readAction == details::ReadAction::Set) {
+                      updatedValue = static_cast<RegisterWidth>(updatedValue | Fields::mask);
+                  } else if constexpr (Fields::readAction == details::ReadAction::Modify) {
+                      updatedValue = Backend::template applyReadModify<RegisterWidth>(BaseAddress, updatedValue, Fields::mask);
+                  }
+              }(),
+              ...);
             Backend::template write<RegisterWidth>(BaseAddress, updatedValue, ResetValue);
         }
     }
@@ -549,39 +751,26 @@ class BasicRegister
     static constexpr std::string_view name{ static_cast<std::string_view>(Name) };
 };
 
-template<typename RegisterWidth,
-    std::uintptr_t BaseAddress,
-    RegisterWidth ResetValue,
-    typename RegisterType,
-    details::FixedString Name,
-    typename... Fields>
+template<typename RegisterWidth, std::uintptr_t BaseAddress, RegisterWidth ResetValue, typename RegisterType, details::FixedString Name, typename... Fields>
 using Register = BasicRegister<details::DefaultRegisterBackend,
-    RegisterWidth,
-    BaseAddress,
-    ResetValue,
-    RegisterType,
-    Name,
-    details::ModifiedWriteValue::None,
-    details::ReadAction::None,
-    details::AtomicAliasInfo{},
-    Fields...>;
+  RegisterWidth,
+  BaseAddress,
+  ResetValue,
+  RegisterType,
+  Name,
+  details::ModifiedWriteValue::None,
+  details::ReadAction::None,
+  details::AtomicAliasInfo{},
+  Fields...>;
 
 template<typename RegisterWidth,
-    std::uintptr_t BaseAddress,
-    RegisterWidth ResetValue,
-    typename RegisterType,
-    details::FixedString Name,
-    details::ModifiedWriteValue RegisterModifiedWrite,
-    details::ReadAction RegisterReadAction,
-    details::AtomicAliasInfo AtomicAliases = {},
-    typename... Fields>
-using PolicyRegister = BasicRegister<details::DefaultRegisterBackend,
-    RegisterWidth,
-    BaseAddress,
-    ResetValue,
-    RegisterType,
-    Name,
-    RegisterModifiedWrite,
-    RegisterReadAction,
-    AtomicAliases,
-    Fields...>;
+  std::uintptr_t BaseAddress,
+  RegisterWidth ResetValue,
+  typename RegisterType,
+  details::FixedString Name,
+  details::ModifiedWriteValue RegisterModifiedWrite,
+  details::ReadAction RegisterReadAction,
+  details::AtomicAliasInfo AtomicAliases = {},
+  typename... Fields>
+using PolicyRegister =
+  BasicRegister<details::DefaultRegisterBackend, RegisterWidth, BaseAddress, ResetValue, RegisterType, Name, RegisterModifiedWrite, RegisterReadAction, AtomicAliases, Fields...>;

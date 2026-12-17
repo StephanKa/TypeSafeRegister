@@ -97,6 +97,18 @@ def read_action(value):
     return READ_ACTIONS[key]
 
 def write_constraint(value, range_override=None):
+    if range_override is not None and isinstance(range_override[0], str):
+        return {
+            "kind": "details::WriteConstraintKind::{}".format(range_override[0]),
+            "minimum": range_override[1],
+            "maximum": range_override[2],
+        }
+    if range_override is not None:
+        return {
+            "kind": "details::WriteConstraintKind::Range",
+            "minimum": range_override[0],
+            "maximum": range_override[1],
+        }
     if value is None:
         return {
             "kind": "details::WriteConstraintKind::None",
@@ -131,6 +143,8 @@ def xml_text(node, name, default=None):
 
 def load_write_constraint_ranges(path):
     ranges = {}
+    derived_registers = []
+    derived_peripherals = []
     root = ElementTree.parse(path).getroot()
     peripherals = xml_child(root, "peripherals")
     if peripherals is None:
@@ -145,6 +159,12 @@ def load_write_constraint_ranges(path):
             if entry_type != "register":
                 continue
             register_name = xml_text(entry, "name", "")
+            derived_from = entry.attrib.get("derivedFrom")
+            if derived_from:
+                reference = derived_from.split(".")
+                derived_registers.append(
+                    ((peripheral_name, register_name), (reference[0] if len(reference) > 1 else peripheral_name, reference[-1]))
+                )
             fields = xml_child(entry, "fields")
             for field in fields if fields is not None else []:
                 constraint = xml_child(field, "writeConstraint")
@@ -152,13 +172,73 @@ def load_write_constraint_ranges(path):
                 if range_node is not None:
                     ranges[(peripheral_name, register_name, xml_text(field, "name", ""))] = (
                         integer(xml_text(range_node, "minimum")), integer(xml_text(range_node, "maximum")))
+                elif constraint is not None and xml_text(constraint, "useEnumeratedValues") == "true":
+                    ranges[(peripheral_name, register_name, xml_text(field, "name", ""))] = (
+                        "Enumerated", 0, 0)
+                elif constraint is not None and xml_text(constraint, "writeAsRead") == "true":
+                    ranges[(peripheral_name, register_name, xml_text(field, "name", ""))] = (
+                        "WriteAsRead", 0, 0)
 
     for peripheral in peripherals:
         peripheral_name = xml_text(peripheral, "name", "")
+        derived_from = peripheral.attrib.get("derivedFrom")
+        if derived_from:
+            derived_peripherals.append((peripheral_name, derived_from.rsplit(".", 1)[-1]))
         registers = xml_child(peripheral, "registers")
         if registers is not None:
             visit_registers(registers, peripheral_name)
+    inherited_registers = list(derived_registers)
+    for _ in range(len(derived_registers) + len(derived_peripherals)):
+        changed = False
+        for (peripheral_name, register_name), (base_peripheral, base_register) in inherited_registers:
+            for (owner, register, field_name), value in list(ranges.items()):
+                if owner == base_peripheral and register == base_register:
+                    key = (peripheral_name, register_name, field_name)
+                    if key not in ranges:
+                        ranges[key] = value
+                        changed = True
+        for peripheral_name, base_peripheral in derived_peripherals:
+            for (owner, register, field_name), value in list(ranges.items()):
+                if owner == base_peripheral:
+                    key = (peripheral_name, register, field_name)
+                    if key not in ranges:
+                        ranges[key] = value
+                        changed = True
+        if not changed:
+            break
     return ranges
+
+def load_alternate_registers(path):
+    alternates = {}
+    derived_peripherals = []
+    root = ElementTree.parse(path).getroot()
+    peripherals = xml_child(root, "peripherals")
+    if peripherals is None:
+        return alternates
+
+    def visit_registers(parent, peripheral_name):
+        for entry in parent:
+            entry_type = entry.tag.rsplit('}', 1)[-1]
+            if entry_type == "cluster":
+                visit_registers(entry, peripheral_name)
+            elif entry_type == "register":
+                alternate = xml_text(entry, "alternateRegister")
+                if alternate:
+                    alternates[(peripheral_name, xml_text(entry, "name", ""))] = alternate
+
+    for peripheral in peripherals:
+        peripheral_name = xml_text(peripheral, "name", "")
+        derived_from = peripheral.attrib.get("derivedFrom")
+        if derived_from:
+            derived_peripherals.append((peripheral_name, derived_from.rsplit(".", 1)[-1]))
+        registers = xml_child(peripheral, "registers")
+        if registers is not None:
+            visit_registers(registers, peripheral_name)
+    for peripheral_name, base_peripheral in derived_peripherals:
+        for (owner, register), alternate in list(alternates.items()):
+            if owner == base_peripheral:
+                alternates.setdefault((peripheral_name, register), alternate)
+    return alternates
 
 def field_enumerated_values(field):
     for values_or_value in field.enumerated_values or []:
@@ -217,6 +297,9 @@ def build_register(register, used_identifiers, offset=None, cluster_path=(), ato
     reset_value = integer(register.reset_value)
     if reset_value < 0 or reset_value >= (1 << width):
         raise ValueError("Reset value for {} exceeds register width".format(register.name))
+    reset_mask = integer(getattr(register, "reset_mask", None), (1 << width) - 1)
+    if reset_mask < 0 or reset_mask >= (1 << width):
+        raise ValueError("Reset mask for {} exceeds register width".format(register.name))
     path_prefix = "_".join(cluster_path)
     source_identifier = "{}_{}".format(path_prefix, register.name) if path_prefix else register.name
     alias_key = atomic_aliases or {}
@@ -231,6 +314,8 @@ def build_register(register, used_identifiers, offset=None, cluster_path=(), ato
         "access": field_access,
         "metadata_access": metadata_access,
         "reset_value": reset_value,
+        "reset_mask": reset_mask,
+        "protection": clean_description(getattr(register, "protection", None)),
         "modified_write_value": modified_write_value(register.modified_write_values),
         "read_action": read_action(register.read_action),
         "cluster_path": ".".join(cluster_path),
@@ -250,7 +335,7 @@ def build_array(register_array, used_identifiers, offset=None, cluster_path=(), 
     array = build_register(meta_register, used_identifiers, offset, cluster_path, atomic_aliases, constraint_ranges)
     array["count"] = integer(meta_register.dim)
     array["increment"] = integer(meta_register.dim_increment)
-    dim_index = getattr(meta_register, "dim_index", None) or []
+    dim_index = getattr(meta_register, "dim_index", None) or getattr(meta_register, "dim_indices", None) or []
     if isinstance(dim_index, str):
         dim_index = [part.strip() for part in dim_index.split(",")]
     array["indices"] = [{ "identifier": cpp_identifier(str(label)), "label": str(label), "value": index }
@@ -266,17 +351,26 @@ def flatten_registers(entries, parent_offset=0, cluster_path=()):
         if isinstance(entry, SVDRegisterCluster):
             current_path = cluster_path + (entry.name,)
             cluster_offset = parent_offset + integer(entry.address_offset)
-            yield from flatten_registers(entry.registers, cluster_offset, current_path)
-            yield from flatten_registers(entry.clusters, cluster_offset, current_path)
+            yield from flatten_registers(entry.register, cluster_offset, current_path)
+            yield from flatten_registers(entry.cluster, cluster_offset, current_path)
         elif isinstance(entry, SVDRegisterClusterArray):
-            yield from flatten_registers(entry.clusters, parent_offset, cluster_path)
+            for index in range(integer(entry.dim)):
+                labels = getattr(entry, "dim_indices", None) or []
+                label = str(labels[index]) if index < len(labels) else str(index)
+                cluster_name = entry.name % label if "%" in entry.name else "{}{}".format(entry.name, label)
+                cluster_offset = parent_offset + integer(entry.address_offset) + index * integer(entry.dim_increment)
+                current_path = cluster_path + (cluster_name,)
+                yield from flatten_registers(entry.register, cluster_offset, current_path)
+                yield from flatten_registers(entry.cluster, cluster_offset, current_path)
         else:
             address_source = getattr(entry, "meta_register", entry)
             yield entry, parent_offset + integer(address_source.address_offset), cluster_path
 
-def build_peripheral(peripheral, atomic_aliases, write_constraint_ranges=None):
+def build_peripheral(peripheral, atomic_aliases, write_constraint_ranges=None, alternate_registers=None):
     register_identifiers = set()
-    peripheral_registers = list(flatten_registers(peripheral.registers or []))
+    root_registers = [register for register in peripheral.registers or [] if getattr(register, "parent", None) is peripheral]
+    peripheral_registers = list(flatten_registers(root_registers))
+    peripheral_registers.extend(flatten_registers(peripheral.clusters or []))
     def aliases_for(register):
         register_source = getattr(register, "meta_register", register)
         return atomic_aliases.get("{}.{}".format(peripheral.name, register_source.name), {})
@@ -290,6 +384,14 @@ def build_peripheral(peripheral, atomic_aliases, write_constraint_ranges=None):
               for register, offset, path in peripheral_registers if isinstance(register, SVDRegisterArray)]
     arrays.extend(build_array(register, register_identifiers, atomic_aliases=aliases_for(register), constraint_ranges=constraints_for(register))
                   for register in getattr(peripheral, "register_arrays", []))
+    for register, config in zip(
+        (register for register, _, _ in peripheral_registers if not isinstance(register, SVDRegisterArray)),
+        registers,
+    ):
+        source = getattr(register, "meta_register", register)
+        config["alternate_register"] = (alternate_registers or {}).get(
+            (peripheral.name, source.name), config["alternate_register"]
+        )
     addresses = {}
     for register in registers:
         previous = addresses.get(register["offset"])
@@ -298,7 +400,32 @@ def build_peripheral(peripheral, atomic_aliases, write_constraint_ranges=None):
         if previous and not (register["alternate_register"] or previous["alternate_register"]
                              or register["alternate_group"] or previous["alternate_group"]):
             register["alternate_group"] = "implicit-address-alias"
+            previous["alternate_group"] = "implicit-address-alias"
         addresses[register["offset"]] = register
+    cluster_root = {"identifier": "Clusters", "children": {}, "registers": [], "arrays": []}
+    for register in registers:
+        node = cluster_root
+        for cluster in register["cluster_identifiers"]:
+            node = node["children"].setdefault(
+                cluster, {"identifier": cluster, "children": {}, "registers": [], "arrays": []}
+            )
+        member_names = {entry["cluster_member_identifier"] for entry in node["registers"] + node["arrays"]}
+        register["cluster_member_identifier"] = unique_identifier(register["leaf_identifier"], member_names)
+        node["registers"].append(register)
+    for array in arrays:
+        node = cluster_root
+        for cluster in array["cluster_identifiers"]:
+            node = node["children"].setdefault(
+                cluster, {"identifier": cluster, "children": {}, "registers": [], "arrays": []}
+            )
+        member_names = {entry["cluster_member_identifier"] for entry in node["registers"] + node["arrays"]}
+        array["cluster_member_identifier"] = unique_identifier(array["leaf_identifier"], member_names)
+        node["arrays"].append(array)
+
+    def ordered_clusters(node):
+        node["children"] = [ordered_clusters(child) for child in node["children"].values()]
+        return node
+
     interrupts = []
     interrupt_identifiers = set()
     seen_interrupts = set()
@@ -328,6 +455,7 @@ def build_peripheral(peripheral, atomic_aliases, write_constraint_ranges=None):
         "group_name": clean_description(peripheral.group_name),
         "registers": registers,
         "arrays": arrays,
+        "clusters": ordered_clusters(cluster_root),
         "interrupts": interrupts,
         "address_blocks": address_blocks,
     }
@@ -344,8 +472,9 @@ if __name__ == '__main__':
 
     svd_path = os.path.join('@CMSIS_SVD_DATA_DIR@/data', '@CHIP_MANUFACTURER@', '@CHIP_FAMILY@')
     constraint_ranges = load_write_constraint_ranges(svd_path)
+    alternate_registers = load_alternate_registers(svd_path)
     parser = SVDParser.for_packaged_svd('@CMSIS_SVD_DATA_DIR@/data', '@CHIP_MANUFACTURER@', '@CHIP_FAMILY@')
-    peripherals = sorted((build_peripheral(peripheral, atomic_aliases, constraint_ranges) for peripheral in parser.get_device().peripherals), key=lambda item: item['base_address'])
+    peripherals = sorted((build_peripheral(peripheral, atomic_aliases, constraint_ranges, alternate_registers) for peripheral in parser.get_device().peripherals), key=lambda item: item['base_address'])
 
     output_directory = '@CMAKE_CURRENT_BINARY_DIR@/generated'
     os.makedirs(output_directory, exist_ok=True)

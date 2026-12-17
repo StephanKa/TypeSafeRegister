@@ -1,13 +1,22 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <array>
-#include <algorithm>
 #include <string_view>
 #include <type_traits>
 
 namespace details {
+
+template<typename... Types>
+struct TypeList
+{
+    static constexpr std::size_t size = sizeof...(Types);
+
+    template<typename Type>
+    static constexpr bool contains = (std::is_same_v<Type, Types> || ...);
+};
 
 /** @brief Access permission declared by an SVD register or field. */
 enum class Access : std::uint8_t
@@ -136,6 +145,8 @@ struct RegisterInfo
     std::string_view alternateGroup;
     std::size_t fieldCount;
     AtomicAliasInfo atomicAliases;
+    std::string_view protection;
+    std::uint64_t resetMask;
 };
 
 /** @brief Compile-time metadata for one generated register array. */
@@ -145,6 +156,7 @@ struct RegisterArrayInfo
     std::uintptr_t address;
     std::size_t count;
     std::uintptr_t increment;
+    std::uint8_t width;
     std::string_view clusterPath;
 };
 

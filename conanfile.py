@@ -13,7 +13,7 @@ class ProjectConan(ConanFile):
     package_type = 'header-library'
     settings = 'os', 'compiler', 'build_type', 'arch'
     generators = 'CMakeDeps', 'CMakeToolchain'
-    exports_sources = 'include/*', 'LICENSE', 'CMakeLists.txt', 'cmake/TypeSafeRegisterConfig.cmake.in'
+    exports_sources = 'include/*', 'include/reflection_examples/**', 'LICENSE', 'CMakeLists.txt', 'cmake/TypeSafeRegisterConfig.cmake.in'
 
     def layout(self):
         cmake_layout(self)
@@ -29,6 +29,7 @@ class ProjectConan(ConanFile):
 
     def package(self):
         copy(self, '*.h', src=os.path.join(self.source_folder, 'include'), dst=os.path.join(self.package_folder, 'include'))
+        copy(self, '*.hpp', src=os.path.join(self.source_folder, 'include'), dst=os.path.join(self.package_folder, 'include'))
         copy(self, 'LICENSE', src=self.source_folder, dst=os.path.join(self.package_folder, 'licenses'))
 
     def package_id(self):

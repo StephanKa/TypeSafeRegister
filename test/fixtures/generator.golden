@@ -1,0 +1,18 @@
+inline constexpr auto READY = BitField<PeripheralTag, 0, 1, "READY", READONLY, std::uint64_t, details::ModifiedWriteValue::None, details::ReadAction::Clear, details::WriteConstraint{ details::WriteConstraintKind::None, 0U, 0U }>{};
+inline constexpr auto ACK = BitField<PeripheralTag, 1, 1, "ACK", WRITEONLY, std::uint64_t, details::ModifiedWriteValue::OneToClear, details::ReadAction::None, details::WriteConstraint{ details::WriteConstraintKind::None, 0U, 0U }>{};
+template<std::uintptr_t BaseAddress>
+using CONTROL = PolicyRegister<std::uint32_t, BaseAddress + 0x0U, 0x0U, READWRITE, "CONTROL", details::ModifiedWriteValue::None, details::ReadAction::None, details::AtomicAliasInfo{
+BaseAddress + (0x40000100U - base_address),
+BaseAddress + (0x40000104U - base_address),
+BaseAddress + (0x40000108U - base_address)
+using CONTROL_COPY = PolicyRegister<std::uint32_t, BaseAddress + 0x4U, 0x0U, READWRITE, "CONTROL_COPY", details::ModifiedWriteValue::None, details::ReadAction::None, details::AtomicAliasInfo{
+using STATUS64 = PolicyRegister<std::uint64_t, BaseAddress + 0x8U, 0x100000000U, READWRITE, "STATUS64", details::ModifiedWriteValue::None, details::ReadAction::None, details::AtomicAliasInfo{
+BaseAddress + (0x40000100U - base_address),
+BaseAddress + (0x40000104U - base_address),
+BaseAddress + (0x40000108U - base_address)
+details::RegisterArrayInfo{ "DATA%s", BaseAddress + 0x24U, 2, 0x4U, 32, "CHANNEL" },
+static_assert(addressLayoutIsValid(), "Peripheral register addresses overlap");
+using DATA_s = typename Peripheral<BaseAddress>::CHANNEL_DATA_s;
+using VALUE = typename Peripheral<BaseAddress>::CHANNEL_CONFIG_VALUE;
+using DATA = typename Peripheral<BaseAddress>::PORT0_DATA;
+using DATA = typename Peripheral<BaseAddress>::PORT1_DATA;
