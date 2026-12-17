@@ -1,0 +1,16 @@
+IF (ENABLE_SBOM)
+    IF (CMAKE_VERSION VERSION_LESS 4.5)
+        MESSAGE(FATAL_ERROR "ENABLE_SBOM requires CMake 4.5 or newer.")
+    ENDIF ()
+
+    SET(TYPESAFE_REGISTER_PACKAGE_TARGETS TypeSafeRegisterTargets)
+    INSTALL(SBOM "TypeSafeRegister"
+        EXPORTS "${TYPESAFE_REGISTER_PACKAGE_TARGETS}"
+        DEFAULT_LICENSE "Unlicense"
+        FORMAT spdx
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/sbom")
+    EXPORT(SBOM "TypeSafeRegister"
+        EXPORTS "${TYPESAFE_REGISTER_PACKAGE_TARGETS}"
+        DEFAULT_LICENSE "Unlicense"
+        FORMAT spdx)
+ENDIF ()

@@ -28,3 +28,11 @@ TypeSafeRegister is a C++ library and generator for type-safe access to CMSIS-SV
 ## Validation
 
 Use the documented commands in `build.md`. For C++ changes, run the matching preset's build and tests. Run `clang-format-check` for formatting-sensitive changes, and use the Clang 22 static-analysis preset when the required tools are available.
+
+## AI Asset Selection
+
+The `.ai/agents/` role guides and matching `.github/agents/` wrappers provide focused help for API/ABI review, architecture, CMake packaging, coding, commit review, concurrency, debugging, documentation, embedded systems, modernization, performance, general review, safety, security, simplification, static-analysis triage, testing, tooling, and verification. The existing C++ Clean Code Expert remains the primary style and register-semantics specialist.
+
+The selected `.github/instructions/` files define shared policy, architecture, build/dependency, testing, C++ guardrail/style, documentation, Git, and agent-context guidance. Source-specific architecture/build/testing/style overlays and the domain-model instruction were omitted in favor of adapted core instructions. The selected `.github/skills/` provide bug-fix/regression, CMake CPS/SBOM, documentation review/change, feature planning, approved-plan execution, and release-readiness workflows.
+
+Selection deliberately omits source-project roles for ADR administration, product ownership, requirements engineering, QEMU, and devcontainers; this repository has no established workflow or corresponding project surface for them. Bootstrap adoption/update skills and aliases, architecture-spec tooling, context inventory tooling, requirements registries, commit automation, and implementation-review workflow scaffolding were also omitted because they are source-specific or would introduce unsupported process. No bootstrap manifests, source profile machinery, scripts, Python bytecode, or caches were copied.

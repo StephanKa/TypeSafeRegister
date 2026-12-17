@@ -65,3 +65,11 @@ CATCH_DISCOVER_TESTS(
                 -DOUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/negative/${NEGATIVE_CASE}
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/negative_compile_test.cmake)
     ENDFOREACH ()
+
+ADD_TEST(NAME external_package_consumer
+    COMMAND ${CMAKE_COMMAND}
+        "-DCMAKE_COMMAND=${CMAKE_COMMAND}"
+        "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        "-DBUILD_DIR=${PROJECT_BINARY_DIR}"
+        "-DPREFIX=${PROJECT_BINARY_DIR}/package-consumer"
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/external_package_consumer.cmake)

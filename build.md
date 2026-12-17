@@ -73,3 +73,38 @@ cmake --build --preset clang-22-debug-static-analysis
 ## Cross Compilation
 
 `gcc-arm-debug` and `gcc-arm-release` use the ARM Cortex-M4 GNU toolchain. These builds intentionally do not build or run host tests.
+
+## Optional vcpkg and libFuzzer paths
+
+Conan remains the default dependency provider. To opt into vcpkg, set `VCPKG_ROOT` and use:
+
+```bash
+cmake --preset clang-22-debug-vcpkg -DFETCH_CMSIS_SVD_DATA=ON
+cmake --build --preset clang-22-debug-vcpkg
+ctest --preset clang-22-debug-vcpkg --output-on-failure
+```
+
+The opt-in fuzz executable is limited to Clang/libFuzzer:
+
+```bash
+cmake --preset clang-22-fuzz -DFETCH_CMSIS_SVD_DATA=ON
+cmake --build --preset clang-22-fuzz
+./build/debug/clang-22-fuzz/fuzz_test/TypeSafeRegisterFuzzer -max_total_time=10
+```
+
+## CPack and SBOM
+
+CPack is opt-in and defaults to ZIP on Windows and TGZ elsewhere:
+
+```bash
+cmake --preset clang-22-release -DENABLE_PACKAGING=ON
+cmake --build --preset clang-22-release
+cpack --config build/release/clang-22-release/CPackConfig.cmake
+```
+
+SPDX SBOM generation is additionally gated to CMake 4.5 or newer:
+
+```bash
+cmake --preset clang-22-release -DENABLE_PACKAGING=ON -DENABLE_SBOM=ON
+cmake --install build/release/clang-22-release --prefix build/release/clang-22-release/install
+```

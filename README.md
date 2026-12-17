@@ -44,6 +44,8 @@ ctest --preset win32-gcc-x64-mingw-debug --output-on-failure
 
 Use `windows-2019-*` or `windows-2022-*` presets for Visual Studio builds. See [`build.md`](build.md) for all supported presets, static analysis, formatting, and cross-compilation commands.
 
+Conan remains the default dependency provider. Optional vcpkg presets, Clang/libFuzzer, CPack, and CMake 4.5+ SPDX SBOM support are documented in [`build.md`](build.md). The VS Code devcontainer reuses `docker/Dockerfile`'s `cpp-docker-dev` target.
+
 ## How It Works
 
 1. CMake selects an SVD vendor through `CHIP_MANUFACTURER` and an SVD file through `CHIP_FAMILY`.

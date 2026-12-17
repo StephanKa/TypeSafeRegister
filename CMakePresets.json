@@ -88,6 +88,38 @@
       }
     },
     {
+      "name": "clang-22-debug-vcpkg",
+      "inherits": "clang-22-debug",
+      "displayName": "Clang 22 Debug with vcpkg",
+      "binaryDir": "${sourceDir}/build/debug/${presetName}",
+      "cacheVariables": {
+        "TYPESAFE_REGISTER_DEPENDENCY_PROVIDER": "vcpkg",
+        "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+        "VCPKG_TARGET_TRIPLET": "x64-linux"
+      }
+    },
+    {
+      "name": "clang-22-release-vcpkg",
+      "inherits": "clang-22-release",
+      "displayName": "Clang 22 Release with vcpkg",
+      "binaryDir": "${sourceDir}/build/release/${presetName}",
+      "cacheVariables": {
+        "TYPESAFE_REGISTER_DEPENDENCY_PROVIDER": "vcpkg",
+        "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+        "VCPKG_TARGET_TRIPLET": "x64-linux"
+      }
+    },
+    {
+      "name": "clang-22-fuzz",
+      "inherits": "clang-22-debug",
+      "displayName": "Clang 22 libFuzzer target",
+      "binaryDir": "${sourceDir}/build/debug/${presetName}",
+      "cacheVariables": {
+        "ENABLE_TESTING": "OFF",
+        "ENABLE_FUZZING": "ON"
+      }
+    },
+    {
       "name": "gcc-14-debug",
       "inherits": "debug-base",
       "displayName": "Preset for gcc 14 debug builds",
@@ -287,6 +319,18 @@
   ],
   "buildPresets": [
     {
+      "name": "clang-22-debug-vcpkg",
+      "configurePreset": "clang-22-debug-vcpkg"
+    },
+    {
+      "name": "clang-22-release-vcpkg",
+      "configurePreset": "clang-22-release-vcpkg"
+    },
+    {
+      "name": "clang-22-fuzz",
+      "configurePreset": "clang-22-fuzz"
+    },
+    {
       "name": "clang-20-debug",
       "configurePreset": "clang-20-debug"
     },
@@ -377,6 +421,14 @@
     }
   ],
   "testPresets": [
+    {
+      "name": "clang-22-debug-vcpkg",
+      "configurePreset": "clang-22-debug-vcpkg"
+    },
+    {
+      "name": "clang-22-release-vcpkg",
+      "configurePreset": "clang-22-release-vcpkg"
+    },
     {
       "name": "clang-20-debug",
       "configurePreset": "clang-20-debug"

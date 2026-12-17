@@ -254,3 +254,77 @@ jobs:
     - name: Build
       shell: bash
       run:  cmake --build --preset gcc-arm-${{ matrix.buildtype }}
+
+  optional-vcpkg:
+    name: Optional vcpkg provider and installed-package consumer
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install Clang 22 and Ninja
+        run: |
+          sudo bash -c "$(wget -O - https://apt.llvm.org/llvm.sh)" 22
+          sudo apt-get update
+          sudo apt-get install ninja-build
+      - name: Install vcpkg
+        run: |
+          git clone --depth 1 https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
+      - name: Install generator dependencies
+        run: |
+          python3 -m pip install 'git+https://github.com/posborne/cmsis-svd.git#egg=cmsis-svd&subdirectory=python' jinja2 ninja
+      - name: Configure
+        run: cmake --preset clang-22-debug-vcpkg -DFETCH_CMSIS_SVD_DATA=ON
+      - name: Build
+        run: cmake --build --preset clang-22-debug-vcpkg
+      - name: Test including external package consumer
+        run: ctest --preset clang-22-debug-vcpkg --output-on-failure
+
+  optional-fuzz:
+    name: Optional Clang 22 libFuzzer
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install Clang 22 and dependencies
+        run: |
+          sudo bash -c "$(wget -O - https://apt.llvm.org/llvm.sh)" 22
+          sudo apt-get update
+          sudo apt-get install ninja-build
+          python3 -m pip install 'git+https://github.com/posborne/cmsis-svd.git#egg=cmsis-svd&subdirectory=python' jinja2 ninja
+      - name: Configure and build fuzz target
+        run: |
+          cmake --preset clang-22-fuzz -DFETCH_CMSIS_SVD_DATA=ON
+          cmake --build --preset clang-22-fuzz
+      - name: Run short fuzz smoke test
+        run: ctest --test-dir build/debug/clang-22-fuzz -R TypeSafeRegisterFuzzerRun --output-on-failure
+
+  optional-packaging-sbom:
+    name: Optional CPack and CMake SBOM
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install Clang 22
+        run: |
+          sudo bash -c "$(wget -O - https://apt.llvm.org/llvm.sh)" 22
+      - name: Install Conan and CMake 4.5
+        run: |
+          python3 -m pip install conan ninja "cmake==4.5.*"
+          python3 -m pip install 'git+https://github.com/posborne/cmsis-svd.git#egg=cmsis-svd&subdirectory=python' jinja2
+      - name: Configure CPack and SBOM
+        run: cmake --preset clang-22-release -DENABLE_PACKAGING=ON -DENABLE_SBOM=ON -DFETCH_CMSIS_SVD_DATA=ON
+      - name: Build
+        run: cmake --build --preset clang-22-release
+      - name: Install and create archive
+        run: |
+          cmake --install build/release/clang-22-release --prefix build/release/clang-22-release/install
+          test -n "$(find build/release/clang-22-release/install/share/sbom -maxdepth 1 -type f -print -quit)"
+          cpack --config build/release/clang-22-release/CPackConfig.cmake

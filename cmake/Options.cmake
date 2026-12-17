@@ -9,6 +9,8 @@ OPTION(ENABLE_AMALGAMATION "Generate a single TypeSafeRegister header" OFF)
 OPTION(BUILD_SHARED_LIBS "Enable compilation of shared libraries" OFF)
 OPTION(ENABLE_TESTING "Enable Test Builds" ON)
 OPTION(ENABLE_FUZZING "Enable Fuzzing Builds" OFF)
+OPTION(ENABLE_PACKAGING "Enable CPack package generation" OFF)
+OPTION(ENABLE_SBOM "Generate an SPDX SBOM during install/export" OFF)
 
 # sanitizer options
 OPTION(ENABLE_SANITIZER_ADDRESS "Enable address sanitizer" FALSE)

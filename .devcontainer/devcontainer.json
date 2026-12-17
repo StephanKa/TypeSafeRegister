@@ -1,0 +1,29 @@
+{
+  "name": "TypeSafeRegister C++ dev",
+  "build": {
+    "dockerfile": "../docker/Dockerfile",
+    "context": "../docker",
+    "target": "cpp-docker-dev",
+    "args": {
+      "DEV_UID": "1000",
+      "DEV_GID": "1000"
+    }
+  },
+  "workspaceFolder": "/workspaces/TypeSafeRegister",
+  "remoteUser": "dev",
+  "containerEnv": {
+    "TERM": "xterm-256color",
+    "CCACHE_DIR": "/home/dev/.cache/ccache"
+  },
+  "mounts": [
+    "source=typesafe-register-ccache,target=/home/dev/.cache/ccache,type=volume"
+  ],
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-vscode.cpptools",
+        "ms-vscode.cmake-tools"
+      ]
+    }
+  }
+}
