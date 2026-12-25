@@ -4,7 +4,9 @@ Getting Started
 Prerequisites
 -------------
 
-Install CMake 3.23 or newer, Conan 2, Git, a compiler supported by the chosen preset, and the Python dependencies used by the generator:
+Install CMake 3.23 or newer, Conan 2, Git, a compiler supported by the chosen preset, and
+the Python dependencies used by the generator. Install ``uv`` to build the Sphinx
+documentation:
 
 .. code-block:: powershell
 
@@ -57,17 +59,18 @@ Build This Documentation
 
 The documentation build uses Doxygen to generate XML from the public headers, then uses Sphinx and Breathe to render the hand-written pages and API reference as HTML.
 
-Install the documentation packages into the Python environment CMake will find:
+Create a Python environment, install the documentation packages, and point CMake at that same interpreter:
 
 .. code-block:: powershell
 
-   python -m pip install -r docs/requirements.txt
+   uv venv .venv
+   uv pip install --python .venv\Scripts\python.exe -r docs/requirements.txt
 
 Configure with Sphinx enabled and then build the documentation target:
 
 .. code-block:: powershell
 
-   cmake --preset win32-gcc-x64-mingw-debug -DENABLE_SPHINX=ON
+   cmake --preset win32-gcc-x64-mingw-debug -DPython_EXECUTABLE="$PWD\.venv\Scripts\python.exe" -DENABLE_SPHINX=ON
    cmake --build build/debug/win32-gcc-x64-mingw-debug --target sphinx-docs
 
 The HTML site is written to ``build/debug/win32-gcc-x64-mingw-debug/docs/html/index.html``. Doxygen XML is retained under ``build/debug/win32-gcc-x64-mingw-debug/docs/doxygen/xml/``.

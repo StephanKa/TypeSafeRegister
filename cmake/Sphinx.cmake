@@ -3,10 +3,10 @@ FUNCTION(ENABLE_SPHINX)
         FIND_PACKAGE(Doxygen REQUIRED)
                 FIND_PACKAGE(Python COMPONENTS Interpreter REQUIRED)
                 EXECUTE_PROCESS(
-                                COMMAND ${Python_EXECUTABLE} -c "import breathe; import sphinx; import sphinxcontrib.mermaid"
+                                COMMAND ${Python_EXECUTABLE} -c "import breathe; import sphinx; import sphinxcontrib.mermaid; import sphinx_rtd_theme; import sphinx_copybutton"
                                 RESULT_VARIABLE SPHINX_PYTHON_DEPENDENCIES_RESULT)
                 IF (NOT SPHINX_PYTHON_DEPENDENCIES_RESULT EQUAL 0)
-                        MESSAGE(FATAL_ERROR "Sphinx documentation requires sphinx, breathe, and sphinxcontrib-mermaid in ${Python_EXECUTABLE}. Install them with '${Python_EXECUTABLE} -m pip install -r ${PROJECT_SOURCE_DIR}/docs/requirements.txt'.")
+                        MESSAGE(FATAL_ERROR "Sphinx documentation requires sphinx, breathe, sphinxcontrib-mermaid, sphinx-rtd-theme, and sphinx-copybutton in ${Python_EXECUTABLE}. Install them with 'uv pip install --python ${Python_EXECUTABLE} -r ${PROJECT_SOURCE_DIR}/docs/requirements.txt'.")
                 ENDIF ()
 
         SET(SPHINX_BUILD_DIRECTORY "${CMAKE_BINARY_DIR}/docs")
