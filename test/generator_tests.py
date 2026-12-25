@@ -108,6 +108,11 @@ def main():
     assert any(register["name"] == "STATUS64" for register in derived_peripheral["registers"])
     derived_mode = next(register for register in derived_peripheral["registers"] if register["name"] == "CONTROL")[ "fields"][0]
     assert derived_mode["write_constraint"]["kind"] == "details::WriteConstraintKind::Enumerated"
+    assert derived_peripheral["derived_from"] == "FIXTURE"
+    derived_rendered = environment.get_template("peripherals/single.jinja2").render(peripheral=derived_peripheral)
+    assert "struct Peripheral : FIXTURE::Peripheral<BaseAddress>" in derived_rendered
+    assert "concept HasSTATUS64" in derived_rendered
+    assert "concept PeripheralModel" in derived_rendered
 
 
 if __name__ == "__main__":

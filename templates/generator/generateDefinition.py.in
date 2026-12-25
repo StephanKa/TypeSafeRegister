@@ -450,6 +450,7 @@ def build_peripheral(peripheral, atomic_aliases, write_constraint_ranges=None, a
     return {
         "name": peripheral.name,
         "identifier": cpp_identifier(peripheral.name.upper()),
+        "derived_from": cpp_identifier(peripheral.derived_from.rsplit(".", 1)[-1].upper()) if getattr(peripheral, "derived_from", None) else "",
         "base_address": integer(peripheral.base_address),
         "description": clean_description(peripheral.description),
         "group_name": clean_description(peripheral.group_name),

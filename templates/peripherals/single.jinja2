@@ -1,5 +1,8 @@
 #pragma once
 
+{% if peripheral.derived_from %}
+#include <{{ peripheral.derived_from }}.hpp>
+{% endif %}
 #include <array>
 #include <BitField.h>
 #include <EnumeratedField.h>
@@ -9,6 +12,26 @@
 
 namespace {{ peripheral.identifier }}
 {
+    template<typename PeripheralType>
+    concept PeripheralModel = requires {
+        typename PeripheralType::Registers;
+        PeripheralType::base_address;
+    };
+
+{% for register in peripheral.registers %}
+    template<typename PeripheralType>
+    concept Has{{ register.identifier }} = requires {
+        typename PeripheralType::{{ register.identifier }};
+    };
+
+{% endfor %}
+{% for array in peripheral.arrays %}
+    template<typename PeripheralType>
+    concept Has{{ array.identifier }} = requires {
+        typename PeripheralType::{{ array.identifier }};
+    };
+
+{% endfor %}
     /** @brief Distinguishes field descriptors owned by this peripheral. */
     struct PeripheralTag
     {
@@ -135,7 +158,7 @@ namespace {{ peripheral.identifier }}
      * @tparam BaseAddress Address of this peripheral instance.
      */
     template<std::uintptr_t BaseAddress>
-    struct Peripheral
+    struct Peripheral{% if peripheral.derived_from %} : {{ peripheral.derived_from }}::Peripheral<BaseAddress>{% endif %}
     {
         static constexpr std::uintptr_t base_address = BaseAddress;
 
