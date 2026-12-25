@@ -370,7 +370,7 @@ def build_peripheral(peripheral, atomic_aliases, write_constraint_ranges=None, a
     register_identifiers = set()
     root_registers = [register for register in peripheral.registers or [] if getattr(register, "parent", None) is peripheral]
     peripheral_registers = list(flatten_registers(root_registers))
-    peripheral_registers.extend(flatten_registers(peripheral.clusters or []))
+    peripheral_registers.extend(flatten_registers(getattr(peripheral, "clusters", None) or []))
     def aliases_for(register):
         register_source = getattr(register, "meta_register", register)
         return atomic_aliases.get("{}.{}".format(peripheral.name, register_source.name), {})

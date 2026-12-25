@@ -1,7 +1,9 @@
 import importlib.util
 import pathlib
 import sys
+from copy import copy
 from importlib.machinery import SourceFileLoader
+from types import SimpleNamespace
 
 from cmsis_svd.parser import SVDParser
 from jinja2 import Environment, FileSystemLoader
@@ -69,6 +71,21 @@ def main():
     assert wide["fields"][0]["read_action"] == "details::ReadAction::Clear"
     assert wide["fields"][1]["modified_write_value"] == "details::ModifiedWriteValue::OneToClear"
 
+    clusterless = SimpleNamespace(**{
+        name: getattr(device.peripherals[0], name)
+        for name in ("name", "base_address", "description", "group_name", "interrupts", "address_blocks")
+    })
+    clusterless.registers = [
+        copy(register)
+        for register in device.peripherals[0].registers or []
+        if getattr(register, "parent", None) is device.peripherals[0]
+    ]
+    for register in clusterless.registers:
+        register.parent = clusterless
+    clusterless_model = generator.build_peripheral(clusterless, {})
+    assert any(register["name"] == "CONTROL" for register in clusterless_model["registers"])
+    assert not clusterless_model["clusters"]["children"]
+
     template_root = pathlib.Path(__file__).resolve().parents[1] / "templates"
     environment = Environment(loader=FileSystemLoader(template_root), trim_blocks=True, lstrip_blocks=True)
     environment.filters["cpp_string"] = generator.cpp_string
@@ -78,10 +95,11 @@ def main():
         for line in rendered.splitlines()
         if line.strip().startswith(
             (
-                "template<std::uintptr_t BaseAddress>",
-                "using CONTROL = PolicyRegister",
-                "using CONTROL_COPY = PolicyRegister",
-                "using STATUS64 = PolicyRegister",
+                "template<std::uintptr_t BaseAddress, typename Backend",
+                "using CONTROL = BasicRegister<Backend",
+                "using CONTROL_COPY = BasicRegister<Backend",
+                "using STATUS64 = BasicRegister<Backend",
+                "using CHANNEL_DATA_s = BasicRegisterArray<Backend",
                 'inline constexpr auto READY = BitField',
                 'inline constexpr auto ACK = BitField',
                 "BaseAddress + (0x40000100U - base_address)",
@@ -89,9 +107,9 @@ def main():
                 "BaseAddress + (0x40000108U - base_address)",
                 'details::RegisterArrayInfo{ "DATA%s", BaseAddress',
                 'static_assert(addressLayoutIsValid()',
-                'using DATA_s = typename Peripheral<BaseAddress>::CHANNEL_DATA_s;',
-                'using VALUE = typename Peripheral<BaseAddress>::CHANNEL_CONFIG_VALUE;',
-                'using DATA = typename Peripheral<BaseAddress>::PORT',
+                'using DATA_s = typename Peripheral<BaseAddress, Backend>::CHANNEL_DATA_s;',
+                'using VALUE = typename Peripheral<BaseAddress, Backend>::CHANNEL_CONFIG_VALUE;',
+                'using DATA = typename Peripheral<BaseAddress, Backend>::PORT',
             )
         )
     ]
@@ -110,9 +128,44 @@ def main():
     assert derived_mode["write_constraint"]["kind"] == "details::WriteConstraintKind::Enumerated"
     assert derived_peripheral["derived_from"] == "FIXTURE"
     derived_rendered = environment.get_template("peripherals/single.jinja2").render(peripheral=derived_peripheral)
-    assert "struct Peripheral : FIXTURE::Peripheral<BaseAddress>" in derived_rendered
+    assert "struct Peripheral : FIXTURE::Peripheral<BaseAddress, Backend>" in derived_rendered
     assert "concept HasSTATUS64" in derived_rendered
     assert "concept PeripheralModel" in derived_rendered
+
+    chip_registers = {}
+    svd_root = pathlib.Path(__file__).resolve().parents[1] / "svd" / "data" / "TexasInstruments"
+    for name, count, width in (("TMP117", 10, 16), ("ADS114S08B", 18, 8)):
+        path = svd_root / (name + ".svd")
+        chip = SVDParser.for_xml_file(path).get_device()
+        model = generator.build_peripheral(
+            chip.peripherals[0], {}, generator.load_write_constraint_ranges(path)
+        )
+        assert len(model["registers"]) == count
+        assert all(register["width"] == width for register in model["registers"])
+        offsets = sorted(register["offset"] for register in model["registers"])
+        assert all(right >= left + width // 8 for left, right in zip(offsets, offsets[1:]))
+        assert all(
+            sum(((1 << field["width"]) - 1) << field["offset"] for field in register["fields"])
+            == (1 << width) - 1
+            for register in model["registers"]
+        )
+        environment.get_template("peripherals/single.jinja2").render(peripheral=model)
+        chip_registers[name] = {register["name"]: register for register in model["registers"]}
+
+    tmp117 = chip_registers["TMP117"]
+    assert tmp117["TEMP_RESULT"]["read_action"] == "details::ReadAction::Modify"
+    assert tmp117["DEVICE_ID"]["offset"] // 2 == 0x0F
+    assert all(tmp117[name]["reset_mask"] == 0 for name in ("EEPROM1", "EEPROM2", "EEPROM3"))
+    configuration = {field["name"]: field for field in tmp117["CONFIGURATION"]["fields"]}
+    assert configuration["DATA_READY"]["read_action"] == "details::ReadAction::Clear"
+    assert configuration["HIGH_ALERT"]["read_action"] == "details::ReadAction::Modify"
+    ads114s08b = chip_registers["ADS114S08B"]
+    data_rate = {field["name"]: field for field in ads114s08b["DATARATE"]["fields"]}
+    assert data_rate["RESERVED_4"]["write_constraint"] == {
+        "kind": "details::WriteConstraintKind::Range", "minimum": 1, "maximum": 1
+    }
+    assert [value["value"] for value in data_rate["DR"]["enum_values"]] == list(range(15))
+    assert ads114s08b["STATUS"]["fields"][-1]["modified_write_value"] == "details::ModifiedWriteValue::None"
 
 
 if __name__ == "__main__":

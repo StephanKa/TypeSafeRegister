@@ -1,0 +1,264 @@
+<?xml version="1.0" encoding="utf-8"?>
+<device schemaVersion="1.3" xmlns:xs="http://www.w3.org/2001/XMLSchema-instance">
+  <vendor>Texas Instruments</vendor>
+  <vendorID>TI</vendorID>
+  <name>TMP117</name>
+  <version>1.0</version>
+  <description>TMP117 temperature sensor. Source: TI SNOSD82D, September 2022, section 7.6. I2C addresses 0x48 through 0x4B; 16-bit register transfers are MSB first. SVD offsets are twice the device register pointer. EEPROM-backed reset values describe factory settings, not subsequently programmed values.</description>
+  <addressUnitBits>8</addressUnitBits>
+  <width>16</width>
+  <size>16</size>
+  <access>read-write</access>
+  <resetValue>0x0000</resetValue>
+  <resetMask>0xFFFF</resetMask>
+  <peripherals>
+    <peripheral>
+      <name>TMP117</name>
+      <description>I2C register map. Use base address zero and translate each SVD byte offset to an 8-bit pointer by dividing by two. This is not an MMIO peripheral.</description>
+      <baseAddress>0x0</baseAddress>
+      <addressBlock>
+        <offset>0x0</offset>
+        <size>0x20</size>
+        <usage>registers</usage>
+      </addressBlock>
+      <registers>
+        <register>
+          <name>TEMP_RESULT</name>
+          <description>Pointer 0x00. Signed two's-complement temperature; one LSB is 0.0078125 degrees Celsius. Reading clears CONFIGURATION.DATA_READY, not the temperature value. Reset 0x8000 indicates that no conversion has completed.</description>
+          <addressOffset>0x00</addressOffset>
+          <access>read-only</access>
+          <resetValue>0x8000</resetValue>
+          <readAction>modify</readAction>
+          <fields>
+            <field>
+              <name>TEMPERATURE</name>
+              <description>Raw signed temperature bits. The read side effect affects DATA_READY in another register; a custom simulation hook is needed to model that effect.</description>
+              <bitOffset>0</bitOffset>
+              <bitWidth>16</bitWidth>
+              <access>read-only</access>
+            </field>
+          </fields>
+        </register>
+        <register>
+          <name>CONFIGURATION</name>
+          <description>Pointer 0x01. Conversion settings and status. Reads clear DATA_READY and alert-mode flags; HIGH_ALERT clearing depends on THERM_ALERT. SOFT_RESET initiates a device reset. Factory reset settings can be changed in EEPROM.</description>
+          <addressOffset>0x02</addressOffset>
+          <resetValue>0x0220</resetValue>
+          <fields>
+            <field>
+              <name>HIGH_ALERT</name>
+              <description>High-limit flag. Reading clears it in alert mode; in therm mode the temperature and hysteresis control it. Conditional behavior requires a custom simulation hook.</description>
+              <bitOffset>15</bitOffset>
+              <bitWidth>1</bitWidth>
+              <access>read-only</access>
+              <readAction>modify</readAction>
+            </field>
+            <field>
+              <name>LOW_ALERT</name>
+              <description>Low-limit flag; cleared by reading configuration. Always zero in therm mode.</description>
+              <bitOffset>14</bitOffset>
+              <bitWidth>1</bitWidth>
+              <access>read-only</access>
+              <readAction>clear</readAction>
+            </field>
+            <field>
+              <name>DATA_READY</name>
+              <description>A completed temperature conversion is available. Cleared by reading this register or TEMP_RESULT.</description>
+              <bitOffset>13</bitOffset>
+              <bitWidth>1</bitWidth>
+              <access>read-only</access>
+              <readAction>clear</readAction>
+            </field>
+            <field>
+              <name>EEPROM_BUSY</name>
+              <description>One while EEPROM programming or power-up loading is in progress.</description>
+              <bitOffset>12</bitOffset>
+              <bitWidth>1</bitWidth>
+              <access>read-only</access>
+            </field>
+            <field>
+              <name>MOD</name>
+              <description>Conversion mode. Code two behaves like continuous conversion and reads back as zero.</description>
+              <bitOffset>10</bitOffset>
+              <bitWidth>2</bitWidth>
+              <enumeratedValues>
+                <enumeratedValue><name>CONTINUOUS</name><value>0</value></enumeratedValue>
+                <enumeratedValue><name>SHUTDOWN</name><value>1</value></enumeratedValue>
+                <enumeratedValue><name>CONTINUOUS_ALIAS</name><value>2</value></enumeratedValue>
+                <enumeratedValue><name>ONE_SHOT</name><value>3</value></enumeratedValue>
+              </enumeratedValues>
+            </field>
+            <field>
+              <name>CONV</name>
+              <description>Continuous-conversion cycle setting. The actual cycle is at least the time required by AVG.</description>
+              <bitOffset>7</bitOffset>
+              <bitWidth>3</bitWidth>
+              <enumeratedValues>
+                <enumeratedValue><name>MS_15_5</name><value>0</value></enumeratedValue>
+                <enumeratedValue><name>MS_125</name><value>1</value></enumeratedValue>
+                <enumeratedValue><name>MS_250</name><value>2</value></enumeratedValue>
+                <enumeratedValue><name>MS_500</name><value>3</value></enumeratedValue>
+                <enumeratedValue><name>S_1</name><value>4</value></enumeratedValue>
+                <enumeratedValue><name>S_4</name><value>5</value></enumeratedValue>
+                <enumeratedValue><name>S_8</name><value>6</value></enumeratedValue>
+                <enumeratedValue><name>S_16</name><value>7</value></enumeratedValue>
+              </enumeratedValues>
+            </field>
+            <field>
+              <name>AVG</name>
+              <description>Number of conversions accumulated for each temperature result.</description>
+              <bitOffset>5</bitOffset>
+              <bitWidth>2</bitWidth>
+              <enumeratedValues>
+                <enumeratedValue><name>NONE</name><value>0</value></enumeratedValue>
+                <enumeratedValue><name>CONVERSIONS_8</name><value>1</value></enumeratedValue>
+                <enumeratedValue><name>CONVERSIONS_32</name><value>2</value></enumeratedValue>
+                <enumeratedValue><name>CONVERSIONS_64</name><value>3</value></enumeratedValue>
+              </enumeratedValues>
+            </field>
+            <field>
+              <name>THERM_ALERT</name>
+              <description>Zero selects alert mode; one selects therm mode.</description>
+              <bitOffset>4</bitOffset>
+              <bitWidth>1</bitWidth>
+              <enumeratedValues>
+                <enumeratedValue><name>ALERT</name><value>0</value></enumeratedValue>
+                <enumeratedValue><name>THERM</name><value>1</value></enumeratedValue>
+              </enumeratedValues>
+            </field>
+            <field>
+              <name>POL</name>
+              <description>ALERT output polarity.</description>
+              <bitOffset>3</bitOffset>
+              <bitWidth>1</bitWidth>
+              <enumeratedValues>
+                <enumeratedValue><name>ACTIVE_LOW</name><value>0</value></enumeratedValue>
+                <enumeratedValue><name>ACTIVE_HIGH</name><value>1</value></enumeratedValue>
+              </enumeratedValues>
+            </field>
+            <field>
+              <name>DR_ALERT</name>
+              <description>Select the status reflected on the ALERT output.</description>
+              <bitOffset>2</bitOffset>
+              <bitWidth>1</bitWidth>
+              <enumeratedValues>
+                <enumeratedValue><name>ALERT_FLAGS</name><value>0</value></enumeratedValue>
+                <enumeratedValue><name>DATA_READY_FLAG</name><value>1</value></enumeratedValue>
+              </enumeratedValues>
+            </field>
+            <field>
+              <name>SOFT_RESET</name>
+              <description>Writing one starts a software reset lasting 2 ms. Always reads zero. Device-wide reset and self-clearing behavior require custom simulation.</description>
+              <bitOffset>1</bitOffset>
+              <bitWidth>1</bitWidth>
+              <modifiedWriteValues>modify</modifiedWriteValues>
+            </field>
+            <field>
+              <name>RESERVED</name>
+              <description>Unused; reads zero.</description>
+              <bitOffset>0</bitOffset>
+              <bitWidth>1</bitWidth>
+              <access>read-only</access>
+            </field>
+          </fields>
+        </register>
+        <register>
+          <name>THIGH_LIMIT</name>
+          <description>Pointer 0x02. Signed high temperature limit; one LSB is 0.0078125 degrees Celsius. Factory setting is EEPROM-backed.</description>
+          <addressOffset>0x04</addressOffset>
+          <resetValue>0x6000</resetValue>
+          <fields>
+            <field><name>LIMIT</name><bitOffset>0</bitOffset><bitWidth>16</bitWidth></field>
+          </fields>
+        </register>
+        <register>
+          <name>TLOW_LIMIT</name>
+          <description>Pointer 0x03. Signed low temperature limit; one LSB is 0.0078125 degrees Celsius. Factory setting is EEPROM-backed.</description>
+          <addressOffset>0x06</addressOffset>
+          <resetValue>0x8000</resetValue>
+          <fields>
+            <field><name>LIMIT</name><bitOffset>0</bitOffset><bitWidth>16</bitWidth></field>
+          </fields>
+        </register>
+        <register>
+          <name>EEPROM_UL</name>
+          <description>Pointer 0x04. Controls EEPROM programming; writes while locked affect volatile register storage only.</description>
+          <addressOffset>0x08</addressOffset>
+          <fields>
+            <field>
+              <name>EUN</name>
+              <description>Unlock EEPROM programming. Leave locked unless nonvolatile programming is intended.</description>
+              <bitOffset>15</bitOffset>
+              <bitWidth>1</bitWidth>
+              <enumeratedValues>
+                <enumeratedValue><name>LOCKED</name><value>0</value></enumeratedValue>
+                <enumeratedValue><name>UNLOCKED</name><value>1</value></enumeratedValue>
+              </enumeratedValues>
+            </field>
+            <field>
+              <name>EEPROM_BUSY</name>
+              <description>Mirrors CONFIGURATION.EEPROM_BUSY.</description>
+              <bitOffset>14</bitOffset>
+              <bitWidth>1</bitWidth>
+              <access>read-only</access>
+            </field>
+            <field>
+              <name>RESERVED</name>
+              <description>Unused; reads zero.</description>
+              <bitOffset>0</bitOffset>
+              <bitWidth>14</bitWidth>
+              <access>read-only</access>
+            </field>
+          </fields>
+        </register>
+        <register>
+          <name>EEPROM1</name>
+          <description>Pointer 0x05. EEPROM-backed scratch data with device-specific factory contents. Preserve this location for NIST traceability. Reset value is unknown; zero is only a generator placeholder.</description>
+          <addressOffset>0x0A</addressOffset>
+          <resetMask>0x0000</resetMask>
+          <fields>
+            <field><name>DATA</name><bitOffset>0</bitOffset><bitWidth>16</bitWidth></field>
+          </fields>
+        </register>
+        <register>
+          <name>EEPROM2</name>
+          <description>Pointer 0x06. EEPROM-backed scratch data with device-specific factory contents. Reset value is unknown; zero is only a generator placeholder.</description>
+          <addressOffset>0x0C</addressOffset>
+          <resetMask>0x0000</resetMask>
+          <fields>
+            <field><name>DATA</name><bitOffset>0</bitOffset><bitWidth>16</bitWidth></field>
+          </fields>
+        </register>
+        <register>
+          <name>TEMP_OFFSET</name>
+          <description>Pointer 0x07. Signed calibration offset added to temperature; one LSB is 0.0078125 degrees Celsius. Factory setting is EEPROM-backed.</description>
+          <addressOffset>0x0E</addressOffset>
+          <fields>
+            <field><name>OFFSET</name><bitOffset>0</bitOffset><bitWidth>16</bitWidth></field>
+          </fields>
+        </register>
+        <register>
+          <name>EEPROM3</name>
+          <description>Pointer 0x08. EEPROM-backed scratch data with device-specific factory contents. Reset value is unknown; zero is only a generator placeholder.</description>
+          <addressOffset>0x10</addressOffset>
+          <resetMask>0x0000</resetMask>
+          <fields>
+            <field><name>DATA</name><bitOffset>0</bitOffset><bitWidth>16</bitWidth></field>
+          </fields>
+        </register>
+        <register>
+          <name>DEVICE_ID</name>
+          <description>Pointer 0x0F. Device identifier and silicon revision. Revision bits are device-dependent and excluded from resetMask.</description>
+          <addressOffset>0x1E</addressOffset>
+          <access>read-only</access>
+          <resetValue>0x0117</resetValue>
+          <resetMask>0x0FFF</resetMask>
+          <fields>
+            <field><name>REV</name><description>Silicon revision.</description><bitOffset>12</bitOffset><bitWidth>4</bitWidth></field>
+            <field><name>DID</name><description>TMP117 identifier, 0x117.</description><bitOffset>0</bitOffset><bitWidth>12</bitWidth></field>
+          </fields>
+        </register>
+      </registers>
+    </peripheral>
+  </peripherals>
+</device>

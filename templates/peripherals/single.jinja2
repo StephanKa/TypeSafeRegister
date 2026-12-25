@@ -44,10 +44,10 @@ namespace {{ peripheral.identifier }}
             struct {{ cluster.identifier }}
             {
 {% for register in cluster.registers %}
-                using {{ register.cluster_member_identifier }} = typename Peripheral<BaseAddress>::{{ register.identifier }};
+                using {{ register.cluster_member_identifier }} = typename Peripheral<BaseAddress, Backend>::{{ register.identifier }};
 {% endfor %}
 {% for array in cluster.arrays %}
-                using {{ array.cluster_member_identifier }} = typename Peripheral<BaseAddress>::{{ array.identifier }};
+                using {{ array.cluster_member_identifier }} = typename Peripheral<BaseAddress, Backend>::{{ array.identifier }};
 {% endfor %}
 {% for nested_cluster in cluster.children %}
 {{ emit_cluster(nested_cluster) }}
@@ -156,14 +156,15 @@ namespace {{ peripheral.identifier }}
     /**
      * @brief Peripheral register types parameterized by their instance base address.
      * @tparam BaseAddress Address of this peripheral instance.
+     * @tparam Backend Register access backend, defaulting to the configured MMIO or simulation backend.
      */
-    template<std::uintptr_t BaseAddress>
-    struct Peripheral{% if peripheral.derived_from %} : {{ peripheral.derived_from }}::Peripheral<BaseAddress>{% endif %}
+    template<std::uintptr_t BaseAddress, typename Backend = details::DefaultRegisterBackend>
+    struct Peripheral{% if peripheral.derived_from %} : {{ peripheral.derived_from }}::Peripheral<BaseAddress, Backend>{% endif %}
     {
         static constexpr std::uintptr_t base_address = BaseAddress;
 
 {% for register in peripheral.registers %}
-        using {{ register.identifier }} = PolicyRegister<{{ register.width_type }}, BaseAddress + 0x{{ "%x" | format(register.offset) }}U, 0x{{ "%x" | format(register.reset_value) }}U, {{ register.access }}, "{{ register.identifier }}", {{ register.modified_write_value }}, {{ register.read_action }}, details::AtomicAliasInfo{
+        using {{ register.identifier }} = BasicRegister<Backend, {{ register.width_type }}, BaseAddress + 0x{{ "%x" | format(register.offset) }}U, 0x{{ "%x" | format(register.reset_value) }}U, {{ register.access }}, "{{ register.identifier }}", {{ register.modified_write_value }}, {{ register.read_action }}, details::AtomicAliasInfo{
 {% for operation in ["set", "clear", "toggle"] %}
 {% if register.atomic_aliases[operation] %}
             BaseAddress + (0x{{ "%x" | format(register.atomic_aliases[operation]) }}U - base_address){{ "," if not loop.last else "" }}
@@ -177,7 +178,7 @@ namespace {{ peripheral.identifier }}
 {% endfor %}>;
 {% endfor %}
 {% for array in peripheral.arrays %}
-        using {{ array.identifier }} = RegisterArray<{{ array.width_type }}, BaseAddress + 0x{{ "%x" | format(array.offset) }}U, 0x{{ "%x" | format(array.reset_value) }}U, {{ array.access }}, "{{ array.identifier }}", {{ array.count }}, 0x{{ "%x" | format(array.increment) }}U
+        using {{ array.identifier }} = BasicRegisterArray<Backend, {{ array.width_type }}, BaseAddress + 0x{{ "%x" | format(array.offset) }}U, 0x{{ "%x" | format(array.reset_value) }}U, {{ array.access }}, "{{ array.identifier }}", {{ array.count }}, 0x{{ "%x" | format(array.increment) }}U
 {% for field in array.fields %}
             , decltype({{ array.identifier }}_Fields::{{ field.identifier }})
 {% endfor %}>;
@@ -275,10 +276,10 @@ namespace {{ peripheral.identifier }}
         struct Clusters
         {
 {% for register in peripheral.clusters.registers %}
-            using {{ register.cluster_member_identifier }} = typename Peripheral<BaseAddress>::{{ register.identifier }};
+            using {{ register.cluster_member_identifier }} = typename Peripheral<BaseAddress, Backend>::{{ register.identifier }};
 {% endfor %}
 {% for array in peripheral.clusters.arrays %}
-            using {{ array.cluster_member_identifier }} = typename Peripheral<BaseAddress>::{{ array.identifier }};
+            using {{ array.cluster_member_identifier }} = typename Peripheral<BaseAddress, Backend>::{{ array.identifier }};
 {% endfor %}
 {% for cluster in peripheral.clusters.children %}
 {{ emit_cluster(cluster) }}

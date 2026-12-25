@@ -101,24 +101,28 @@ struct TransactionTrackingBackend
     static inline std::uint32_t value = 0xa5U;
     static inline std::size_t readCount = 0U;
     static inline std::size_t writeCount = 0U;
+    static inline std::uintptr_t lastAddress = 0U;
 
     template<typename RegisterWidth>
-    [[nodiscard]] static RegisterWidth read(std::uintptr_t, RegisterWidth)
+    [[nodiscard]] static RegisterWidth read(std::uintptr_t address, RegisterWidth)
     {
+        lastAddress = address;
         ++readCount;
         return static_cast<RegisterWidth>(value);
     }
 
     template<typename RegisterWidth>
-    static void write(std::uintptr_t, RegisterWidth registerValue, RegisterWidth)
+    static void write(std::uintptr_t address, RegisterWidth registerValue, RegisterWidth)
     {
+        lastAddress = address;
         ++writeCount;
         value = registerValue;
     }
 
     template<typename RegisterWidth>
-    static void reset(std::uintptr_t, RegisterWidth resetValue)
+    static void reset(std::uintptr_t address, RegisterWidth resetValue)
     {
+        lastAddress = address;
         value = resetValue;
         readCount = 0U;
         writeCount = 0U;
@@ -328,6 +332,21 @@ TEST_CASE("Test write-once simulation", "Write once")
     REQUIRE(writeOnly.peek() == 1U);
     REQUIRE(details::SimulationBackend::accesses().size() == 1U);
     REQUIRE(details::SimulationBackend::accesses()[0].kind == details::SimulatedAccessKind::Write);
+}
+
+TEST_CASE("Generated peripheral registers use a custom backend", "[peripheral-model][custom-backend]")
+{
+    using Peripheral = DCMI::Peripheral<0x900U, TransactionTrackingBackend>;
+    Peripheral::CR reg;
+    reg.reset();
+
+    reg.writeRaw(0x12U);
+    REQUIRE(TransactionTrackingBackend::writeCount == 1U);
+    REQUIRE(TransactionTrackingBackend::lastAddress == 0x900U);
+    REQUIRE(reg() == 0x12U);
+    REQUIRE(TransactionTrackingBackend::readCount == 1U);
+    REQUIRE(TransactionTrackingBackend::lastAddress == 0x900U);
+    REQUIRE(Peripheral::contains(0x900U));
 }
 
 TEST_CASE("Test transactional modify and critical section", "Transactions")

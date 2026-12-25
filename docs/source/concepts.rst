@@ -65,6 +65,10 @@ For normal host builds, ``details::SimulationBackend`` stores values by address 
 
 Cross compilation defines ``TYPESAFE_REGISTER_MMIO`` and selects ``details::MmioBackend``; registers then read and write their hardware address through volatile memory-mapped I/O. ``BasicRegister`` and ``BasicRegisterArray`` accept a custom backend for tracing or specialized tests, while the ``Register`` and ``RegisterArray`` aliases select the default backend.
 
+Generated ``Peripheral<BaseAddress, Backend = details::DefaultRegisterBackend>`` models also accept a custom backend. The selection propagates through individual registers, arrays with compile-time or runtime indexing, nested clusters, and derived peripherals. Existing ``Peripheral<BaseAddress>`` uses and namespace-level register objects retain their default backend.
+
+An application-supplied I2C or SPI backend must satisfy ``details::RegisterBackend`` and handle transport framing, byte order, address translation, and bus errors itself. The existing backend interface returns register values directly rather than bus-error results. SVD layout checks remain byte-oriented; a backend using scaled SVD offsets must translate them into the device's register indices.
+
 Hardware accesses are observable operations. Do not remove, duplicate, cache, or reorder register reads and writes without understanding the device reference manual. ``volatile`` preserves the access operation; it does not provide thread synchronization or atomicity.
 
 Register Arrays and Atomic Aliases

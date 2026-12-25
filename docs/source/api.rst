@@ -6,7 +6,7 @@ The ``sphinx-docs`` target runs Doxygen over the public headers in ``include/`` 
 Register Types
 --------------
 
-``Register`` is the default-backend alias for ``BasicRegister``. Generated code uses ``PolicyRegister`` to retain register-level SVD policies.
+``Register`` is the default-backend alias for ``BasicRegister``. Namespace-level generated register objects use ``PolicyRegister`` to retain register-level SVD policies; ``Peripheral<BaseAddress, Backend>`` models use ``BasicRegister`` with the selected backend and the same policies.
 
 .. doxygenclass:: BasicRegister
 
