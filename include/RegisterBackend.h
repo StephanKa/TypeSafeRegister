@@ -161,6 +161,21 @@ struct SimulationBackend
     }
 
     /**
+     * @brief Inspect a simulated register without recording a bus read.
+     * @tparam RegisterWidth Unsigned register storage type.
+     * @param address Register address.
+     * @param resetValue Initial value for an uninitialized register.
+     * @return The stored value, or the reset value if the register is uninitialized.
+     */
+    template<typename RegisterWidth>
+    [[nodiscard]] static RegisterWidth peek(const std::uintptr_t address, const RegisterWidth resetValue)
+    {
+        const auto &registerStorage = storage<RegisterWidth>();
+        const auto iterator = registerStorage.find(address);
+        return iterator == registerStorage.end() ? resetValue : iterator->second;
+    }
+
+    /**
      * @brief Write a simulated register, applying any configured write hook.
      * @tparam RegisterWidth Unsigned register storage type.
      * @param address Register address.

@@ -721,7 +721,11 @@ class BasicRegister
     [[nodiscard]] RegisterWidth peek() const
         requires Backend::simulated
     {
-        return value();
+        if constexpr (requires { Backend::template peek<RegisterWidth>(BaseAddress, ResetValue); }) {
+            return Backend::template peek<RegisterWidth>(BaseAddress, ResetValue);
+        } else {
+            return value();
+        }
     }
 
     /**

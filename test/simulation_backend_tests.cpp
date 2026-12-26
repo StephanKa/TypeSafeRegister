@@ -115,6 +115,7 @@ TEST_CASE("Simulation backend records ordered access and injected reads", "[simu
     details::SimulationBackend::clearAccessLog();
     details::SimulationBackend::setReadSequence<std::uint32_t>(DCMI::base_address, std::array<std::uint32_t, 3>{ 0U, 0U, 1U });
 
+    REQUIRE(reg.peek() == 0U);
     REQUIRE(reg() == 0U);
     REQUIRE(reg() == 0U);
     REQUIRE(reg() == 1U);
