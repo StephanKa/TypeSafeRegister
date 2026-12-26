@@ -5,6 +5,7 @@ from copy import copy
 from importlib.machinery import SourceFileLoader
 from types import SimpleNamespace
 
+from cmsis_svd.model import SVDRegisterCluster, SVDRegisterClusterArray
 from cmsis_svd.parser import SVDParser
 from jinja2 import Environment, FileSystemLoader
 
@@ -56,7 +57,10 @@ def main():
     assert channel["identifier"] == "CHANNEL"
     assert channel["children"][0]["identifier"] == "CONFIG"
     assert channel["children"][0]["registers"][0]["name"] == "VALUE"
+    assert channel["children"][0]["registers"][0]["offset"] == 0x30
     assert [cluster["identifier"] for cluster in peripheral["clusters"]["children"][1:]] == ["PORT0", "PORT1"]
+    ports = [register for register in peripheral["registers"] if register["cluster_path"].startswith("PORT")]
+    assert [(register["name"], register["offset"]) for register in ports] == [("DATA", 0x60), ("DATA", 0x80)]
     control = next(register for register in peripheral["registers"] if register["name"] == "CONTROL")
     assert control["atomic_aliases"] == aliases["FIXTURE.CONTROL"]
 
@@ -79,6 +83,7 @@ def main():
         copy(register)
         for register in device.peripherals[0].registers or []
         if getattr(register, "parent", None) is device.peripherals[0]
+        and not isinstance(register, (SVDRegisterCluster, SVDRegisterClusterArray))
     ]
     for register in clusterless.registers:
         register.parent = clusterless

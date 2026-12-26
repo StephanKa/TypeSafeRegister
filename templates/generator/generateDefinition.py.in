@@ -2,6 +2,7 @@ import os
 import re
 import json
 import xml.etree.ElementTree as ElementTree
+from copy import copy
 
 from cmsis_svd.parser import SVDParser
 from cmsis_svd.model import SVDRegisterArray, SVDRegisterCluster, SVDRegisterClusterArray
@@ -346,22 +347,38 @@ def build_array(register_array, used_identifiers, offset=None, cluster_path=(), 
         raise ValueError("dimIndex count does not match dim for {}".format(meta_register.name))
     return array
 
+def flatten_cluster_children(cluster, cluster_offset, cluster_path):
+    if hasattr(cluster, "register"):
+        registers = cluster.register or []
+        clusters = cluster.cluster or []
+    else:
+        registers = []
+        for register in cluster.registers or []:
+            if not isinstance(register, SVDRegisterArray) and cluster.dim is None:
+                # This parser relocates scalar registers into their immediate cluster.
+                register = copy(register)
+                register.name = register.name.removeprefix(cluster.name + "_")
+                register.address_offset -= integer(cluster.address_offset)
+            registers.append(register)
+        clusters = cluster.clusters or []
+    yield from flatten_registers(registers, cluster_offset, cluster_path)
+    yield from flatten_registers(clusters, cluster_offset, cluster_path)
+
 def flatten_registers(entries, parent_offset=0, cluster_path=()):
     for entry in entries:
         if isinstance(entry, SVDRegisterCluster):
             current_path = cluster_path + (entry.name,)
             cluster_offset = parent_offset + integer(entry.address_offset)
-            yield from flatten_registers(entry.register, cluster_offset, current_path)
-            yield from flatten_registers(entry.cluster, cluster_offset, current_path)
+            yield from flatten_cluster_children(entry, cluster_offset, current_path)
         elif isinstance(entry, SVDRegisterClusterArray):
-            for index in range(integer(entry.dim)):
-                labels = getattr(entry, "dim_indices", None) or []
+            cluster = getattr(entry, "meta_cluster", entry)
+            for index in range(integer(cluster.dim)):
+                labels = getattr(cluster, "dim_index", None) or getattr(cluster, "dim_indices", None) or []
                 label = str(labels[index]) if index < len(labels) else str(index)
-                cluster_name = entry.name % label if "%" in entry.name else "{}{}".format(entry.name, label)
-                cluster_offset = parent_offset + integer(entry.address_offset) + index * integer(entry.dim_increment)
+                cluster_name = cluster.name % label if "%" in cluster.name else "{}{}".format(cluster.name, label)
+                cluster_offset = parent_offset + integer(cluster.address_offset) + index * integer(cluster.dim_increment)
                 current_path = cluster_path + (cluster_name,)
-                yield from flatten_registers(entry.register, cluster_offset, current_path)
-                yield from flatten_registers(entry.cluster, cluster_offset, current_path)
+                yield from flatten_cluster_children(cluster, cluster_offset, current_path)
         else:
             address_source = getattr(entry, "meta_register", entry)
             yield entry, parent_offset + integer(address_source.address_offset), cluster_path

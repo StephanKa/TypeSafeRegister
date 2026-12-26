@@ -357,7 +357,7 @@ TEST_CASE("Test transactional modify and critical section", "Transactions")
     reg.modify([](std::uint32_t &value) { value |= 0x10U; });
     REQUIRE(reg.peek() == 0xb5U);
 
-    reg.modify([](const std::uint32_t value) { return static_cast<std::uint32_t>(value ^ 0x11U); });
+    reg.modify([](const std::uint32_t value) { return value ^ 0x11U; });
     REQUIRE(reg.peek() == 0xa4U);
 
     reg.reset();
